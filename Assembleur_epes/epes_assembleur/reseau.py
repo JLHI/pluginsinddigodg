@@ -1,0 +1,314 @@
+# -*- coding: utf-8 -*-
+"""
+Analyse du réseau routier (BD TOPO) pour la carte « Parcourir » :
+- carrefours majeurs : nœuds d'au moins 4 branches du réseau retenu, ronds-points regroupés en un point ;
+- tronçons à étiqueter : un tronçon par itinéraire numéroté entre deux carrefours majeurs ;
+- villes traversées par au moins 4 branches, et distance / temps jusqu'à la ZIP
+  (arrivée au premier contact avec le contour de la ZIP), calcul local sans API, sur toutes les routes
+  carrossables (option trajets_toutes_routes), vitesses moyennes BD TOPO.
+
+Réseau retenu (décision du 23/11/2026) :
+  importance <= 3 ET nature hors ('Sentier', 'Piste cyclable', 'Chemin', 'Escalier').
+Limite connue : le sens de circulation n'est pas pris en compte (tronçons parcourus dans les deux sens).
+"""
+from collections import defaultdict
+
+from qgis.analysis import (
+    QgsGraphAnalyzer, QgsGraphBuilder, QgsNetworkDistanceStrategy, QgsNetworkSpeedStrategy,
+    QgsVectorLayerDirector,
+)
+from qgis.core import (
+    QgsFeature, QgsFeatureRequest, QgsField, QgsGeometry, QgsPointXY, QgsSpatialIndex,
+    QgsVectorLayer, QgsWkbTypes,
+)
+from qgis.PyQt.QtCore import QVariant
+
+EXCLUS = ("Sentier", "Piste cyclable", "Chemin", "Escalier")
+FILTRE = ("to_int(\"importance\") <= 3 AND \"nature\" NOT IN (%s)" % ", ".join("'%s'" % n for n in EXCLUS))
+# trajets : toutes les routes carrossables, sinon la ZIP (en zone rurale) n'est souvent touchée par aucune
+# route d'importance <= 3 ; les carrefours et les étiquettes restent sur le réseau retenu
+FILTRE_TRAJETS = "\"nature\" NOT IN (%s)" % ", ".join("'%s'" % n for n in EXCLUS)
+VITESSE_DEFAUT = 50.0
+
+
+def _parties(g):
+    if g.isMultipart():
+        return g.asMultiPolyline()
+    return [g.asPolyline()]
+
+
+def _cle(p):
+    return (round(p.x(), 1), round(p.y(), 1))
+
+
+def reseau_retenu(routes, rect=None, filtre=None):
+    """Copie en mémoire (L93) des tronçons du réseau retenu, avec cleabs, nature, numéro et vitesse."""
+    req = QgsFeatureRequest().setFilterExpression(filtre or FILTRE)
+    if rect is not None:
+        req.setFilterRect(rect)
+    mem = QgsVectorLayer("MultiLineString?crs=%s" % routes.crs().authid(), "reseau", "memory")
+    mem.dataProvider().addAttributes([QgsField("cleabs", QVariant.String), QgsField("nature", QVariant.String),
+                                      QgsField("numero", QVariant.String), QgsField("vitesse", QVariant.Double)])
+    mem.updateFields()
+    champs = routes.fields().names()
+    feats = []
+    for f in routes.getFeatures(req):
+        if not f.hasGeometry():
+            continue
+        g = QgsFeature(mem.fields())
+        v = f["vitesse_moyenne_vl"] if "vitesse_moyenne_vl" in champs else None
+        g.setAttributes([f["cleabs"] if "cleabs" in champs else str(f.id()), f["nature"],
+                         f["cpx_numero"] if "cpx_numero" in champs else None,
+                         float(v) if v not in (None, "") and str(v) != "NULL" else VITESSE_DEFAUT])
+        geom = QgsGeometry(f.geometry())
+        geom.convertToMultiType()
+        g.setGeometry(geom)
+        feats.append(g)
+    mem.dataProvider().addFeatures(feats)
+    return mem
+
+
+def carrefours(reseau, min_branches=4):
+    """Liste de dict {point, branches, noeuds} ; les ronds-points sont regroupés en un seul nœud."""
+    parent = {}
+
+    def trouve(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    def unit(a, b):
+        ra, rb = trouve(a), trouve(b)
+        if ra != rb:
+            parent[ra] = rb
+
+    extremites = []                      # (clé nœud, est rond-point)
+    for f in reseau.getFeatures():
+        rp = f["nature"] == "Rond-point"
+        for part in _parties(f.geometry()):
+            if len(part) < 2:
+                continue
+            a, b = _cle(part[0]), _cle(part[-1])
+            trouve(a), trouve(b)
+            if rp:
+                unit(a, b)               # tout l'anneau devient un seul nœud
+            else:
+                extremites.append(a)
+                extremites.append(b)
+    degre = defaultdict(int)
+    membres = defaultdict(set)
+    for k in parent:
+        membres[trouve(k)].add(k)
+    for k in extremites:
+        degre[trouve(k)] += 1
+    res = []
+    for r, d in degre.items():
+        if d >= min_branches:
+            pts = membres[r]
+            x = sum(p[0] for p in pts) / len(pts)
+            y = sum(p[1] for p in pts) / len(pts)
+            res.append({"point": QgsPointXY(x, y), "branches": d, "noeuds": pts})
+    return res
+
+
+def troncons_a_etiqueter(reseau, carrefours_liste, longueur_min=1000.0):
+    """Un tronçon par itinéraire numéroté entre deux carrefours majeurs : retourne les cleabs
+    du plus long segment de chaque tronçon (support de l'étiquette)."""
+    coupures = set()
+    for c in carrefours_liste:
+        coupures |= c["noeuds"]
+    segs = []
+    par_noeud = defaultdict(list)        # (numéro, nœud) -> segments
+    for f in reseau.getFeatures():
+        num = f["numero"]
+        if not num or str(num) == "NULL":
+            continue
+        g = f.geometry()
+        bouts = [(_cle(p[0]), _cle(p[-1])) for p in _parties(g) if len(p) >= 2]
+        if not bouts:
+            continue
+        i = len(segs)
+        segs.append((f["cleabs"], num, g.length(), bouts[0][0], bouts[-1][1]))
+        for a, b in bouts:
+            par_noeud[(num, a)].append(i)
+            par_noeud[(num, b)].append(i)
+    parent = list(range(len(segs)))
+
+    def trouve(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for (num, noeud), lst in par_noeud.items():
+        if noeud in coupures or len(lst) != 2:     # carrefour majeur, fourche ou extrémité : coupure
+            continue
+        ra, rb = trouve(lst[0]), trouve(lst[1])
+        if ra != rb:
+            parent[ra] = rb
+    groupes = defaultdict(list)
+    for i in range(len(segs)):
+        groupes[trouve(i)].append(i)
+    choisis = []
+    for lst in groupes.values():
+        if sum(segs[i][2] for i in lst) < longueur_min:
+            continue
+        choisis.append(segs[max(lst, key=lambda i: segs[i][2])][0])
+    return choisis
+
+
+def villes_et_trajets(reseau, carrefours_liste, chefs_lieux, communes, emprise, zip_geom, n_villes=6):
+    """Villes traversées par au moins 4 branches (carrefour majeur dans la commune), les n plus
+    peuplées dans l'emprise d'étude ; distance (km) et temps (min) du trajet le plus rapide jusqu'au
+    premier contact avec le contour de la ZIP. Tout est en L93."""
+    idx = QgsSpatialIndex()
+    for i, c in enumerate(carrefours_liste):
+        f = QgsFeature(i)
+        f.setGeometry(QgsGeometry.fromPointXY(c["point"]))
+        idx.addFeature(f)
+    candidats = []
+    for cl in chefs_lieux.getFeatures():
+        if not cl.hasGeometry() or not emprise.contains(cl.geometry()):
+            continue
+        com = next(communes.getFeatures(QgsFeatureRequest().setFilterExpression(
+            "\"insee_com\" = '%s'" % cl["insee_com"])), None)
+        if com is None or not com.hasGeometry():
+            continue
+        pop = com["population"] if "population" in communes.fields().names() else None
+        dedans = [carrefours_liste[i] for i in idx.intersects(com.geometry().boundingBox())
+                  if com.geometry().contains(QgsGeometry.fromPointXY(carrefours_liste[i]["point"]))]
+        if not dedans:
+            continue
+        pt_cl = cl.geometry().asPoint()
+        c = max(dedans, key=lambda c: (c["branches"], -c["point"].distance(pt_cl)))
+        nom = cl["com_nom"] if "com_nom" in chefs_lieux.fields().names() else cl["nom"]
+        candidats.append({"nom": nom, "population": int(pop or 0), "point": c["point"], "branches": c["branches"]})
+    candidats.sort(key=lambda v: -v["population"])
+    villes = candidats[:n_villes]
+    if not villes:
+        return [], []
+
+    # cibles : points où le réseau touche le contour de la ZIP
+    contour = QgsGeometry(zip_geom).convertToType(QgsWkbTypes.LineGeometry, True) if zip_geom.type() == QgsWkbTypes.PolygonGeometry else zip_geom
+    cibles, type_cible = [], "contour de la ZIP"
+    for f in reseau.getFeatures(QgsFeatureRequest().setFilterRect(zip_geom.boundingBox())):
+        inter = f.geometry().intersection(contour)
+        if inter.isEmpty():
+            continue
+        for p in (inter.asMultiPoint() if inter.isMultipart() else [inter.asPoint()]) if inter.type() == QgsWkbTypes.PointGeometry else []:
+            cibles.append(p)
+    if not cibles:                       # aucune route retenue ne touche la ZIP : nœud le plus proche
+        type_cible = "nœud du réseau le plus proche de la ZIP"
+        meilleur, dmin = None, None
+        for f in reseau.getFeatures():
+            for part in _parties(f.geometry()):
+                for p in (part[0], part[-1]):
+                    d = zip_geom.distance(QgsGeometry.fromPointXY(p))
+                    if dmin is None or d < dmin:
+                        meilleur, dmin = p, d
+        if meilleur is None:
+            return villes, []
+        cibles = [meilleur]
+
+    idx_vit = reseau.fields().indexOf("vitesse")
+    director = QgsVectorLayerDirector(reseau, -1, "", "", "", QgsVectorLayerDirector.DirectionBoth)
+    director.addStrategy(QgsNetworkDistanceStrategy())
+    director.addStrategy(QgsNetworkSpeedStrategy(idx_vit, VITESSE_DEFAUT, 1000.0 / 3600.0))
+    builder = QgsGraphBuilder(reseau.crs())
+    points = [v["point"] for v in villes] + cibles
+    lies = director.makeGraph(builder, points)
+    graphe = builder.graph()
+    i_cibles = [graphe.findVertex(p) for p in lies[len(villes):]]
+    trajets = []
+    for v, p in zip(villes, lies[:len(villes)]):
+        dep = graphe.findVertex(p)
+        if zip_geom.contains(QgsGeometry.fromPointXY(v["point"])):
+            v.update(distance=0.0, temps=0.0, zone_cible="dans la ZIP")
+            continue
+        arbre, cout = QgsGraphAnalyzer.dijkstra(graphe, dep, 1)       # critère 1 : temps (s)
+        atteintes = [c for c in i_cibles if c >= 0 and arbre[c] != -1]
+        if not atteintes:
+            v.update(distance=None, temps=None, zone_cible="ZIP non atteinte par le réseau retenu")
+            continue
+        fin = min(atteintes, key=lambda c: cout[c])
+        dist, chemin, k = 0.0, [], fin
+        while arbre[k] != -1:
+            e = graphe.edge(arbre[k])
+            dist += e.cost(0).value() if hasattr(e.cost(0), "value") else e.cost(0)
+            chemin.append(graphe.vertex(k).point())
+            k = e.fromVertex()
+        chemin.append(graphe.vertex(k).point())
+        t = cout[fin]
+        v.update(distance=round(dist / 1000.0, 1), temps=round(t / 60.0, 1), zone_cible=type_cible)
+        trajets.append((v["nom"], QgsGeometry.fromPolylineXY(list(reversed(chemin)))))
+    return villes, trajets
+
+
+def ecrire_noeuds(chemin, villes, projet, crs_authid="EPSG:2154"):
+    """Écrit la couche des villes (mêmes champs que intersection_ville du projet Largeasse + population, branches)."""
+    from .calculs import _ecrire
+    mem = QgsVectorLayer("Point?crs=%s" % crs_authid, "noeuds", "memory")
+    mem.dataProvider().addAttributes([
+        QgsField("id", QVariant.Int), QgsField("nom", QVariant.String), QgsField("distance", QVariant.Double),
+        QgsField("temps", QVariant.Double), QgsField("zone_cible", QVariant.String),
+        QgsField("population", QVariant.Int), QgsField("branches", QVariant.Int)])
+    mem.updateFields()
+    feats = []
+    for i, v in enumerate(villes, 1):
+        f = QgsFeature(mem.fields())
+        f.setAttributes([i, v["nom"], v.get("distance"), v.get("temps"), v.get("zone_cible"),
+                         v["population"], v["branches"]])
+        f.setGeometry(QgsGeometry.fromPointXY(v["point"]))
+        feats.append(f)
+    mem.dataProvider().addFeatures(feats)
+    _ecrire(mem, chemin, projet)
+
+
+def ecrire_controle(chemin, geoms_attrs, type_geom, champs, projet):
+    """Fichiers de contrôle (carrefours, trajets) : non chargés dans le projet."""
+    from .calculs import _ecrire
+    mem = QgsVectorLayer("%s?crs=EPSG:2154" % type_geom, "controle", "memory")
+    mem.dataProvider().addAttributes([QgsField(n, t) for n, t in champs])
+    mem.updateFields()
+    feats = []
+    for g, attrs in geoms_attrs:
+        f = QgsFeature(mem.fields())
+        f.setAttributes(attrs)
+        f.setGeometry(g)
+        feats.append(f)
+    mem.dataProvider().addFeatures(feats)
+    _ecrire(mem, chemin, projet)
+
+
+def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg, projet, journal, dest_noeuds=None):
+    """Réseau retenu, carrefours, tronçons à étiqueter, villes et trajets. Retourne (cleabs à étiqueter, villes)."""
+    import os
+    rect = emprise.boundingBox()
+    rect.combineExtentWith(zip_geom.boundingBox())
+    rect.grow(5000)
+    reseau = reseau_retenu(routes, None)            # tout le réseau téléchargé
+    carr = carrefours(reseau, cfg.get("branches_min", 4))
+    journal("Réseau retenu : %d tronçons, %d carrefours d'au moins %d branches"
+            % (reseau.featureCount(), len(carr), cfg.get("branches_min", 4)))
+    eti = troncons_a_etiqueter(reseau, carr, cfg.get("longueur_min_etiquette_m", 1000))
+    journal("Étiquettes de routes : %d tronçons entre carrefours majeurs" % len(eti))
+    villes, trajets = [], []
+    if chefs_lieux is not None and communes is not None:
+        trajets_net = reseau_retenu(routes, None, FILTRE_TRAJETS if cfg.get("trajets_toutes_routes", True) else FILTRE)
+        villes, trajets = villes_et_trajets(trajets_net, carr, chefs_lieux, communes, emprise, zip_geom,
+                                           cfg.get("n_villes", 6))
+        if dest_noeuds:
+            ecrire_noeuds(dest_noeuds, villes, projet)
+        for v in villes:
+            journal("   %s (%d hab., %d branches) : %s km, %s min"
+                    % (v["nom"], v["population"], v["branches"], v.get("distance"), v.get("temps")))
+    if cfg.get("controle_carrefours"):
+        ecrire_controle(os.path.join(racine, cfg["controle_carrefours"]),
+                        [(QgsGeometry.fromPointXY(c["point"]), [c["branches"]]) for c in carr],
+                        "Point", [("branches", QVariant.Int)], projet)
+    if cfg.get("controle_trajets") and trajets:
+        ecrire_controle(os.path.join(racine, cfg["controle_trajets"]),
+                        [(g, [n]) for n, g in trajets], "LineString", [("ville", QVariant.String)], projet)
+    return eti, villes

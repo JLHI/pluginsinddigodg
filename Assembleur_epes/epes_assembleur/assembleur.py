@@ -21,6 +21,7 @@ from qgis.core import (
 )
 
 from . import calculs as ca
+from . import reseau as rs
 
 RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
 FOURNISSEURS_RASTER_WEB = ("wms", "xyz", "arcgismapserver", "wcs")
@@ -93,6 +94,9 @@ class Assembleur:
                 self.cfg_calculs = json.load(f)
         self.cles_calculees = {self.cfg_calculs[k]["cle"]: k for k in ("points_haut_bas", "courbes")
                                if k in self.cfg_calculs}
+        if "noeuds" in self.cfg_calculs.get("reseau", {}):
+            self.cles_calculees[self.cfg_calculs["reseau"]["noeuds"]["cle"]] = "noeuds"
+        self.routes_eti = None
         self.calc = None
         chemin_e = os.path.join(self.dc, "extraction.json")
         self.alternatives = {}
@@ -285,8 +289,16 @@ class Assembleur:
         rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
         for c in differees:
             quoi = self.cles_calculees[c["cle"]]
-            cfg = self.cfg_calculs[quoi]
+            cfg = self.cfg_calculs["reseau"]["noeuds"] if quoi == "noeuds" else self.cfg_calculs[quoi]
             vers = os.path.normpath(os.path.join(self.racine, cfg["vers"]))
+            if quoi == "noeuds":
+                if os.path.exists(vers) and not self.recalculer:
+                    self.r.alertes.append("%s : fichier calculé existant conservé (%s)" % (c["nom"], cfg["vers"]))
+                elif not self.calcul_reseau(vers):
+                    self.r.absentes.append((c["nom"], "calcul impossible (routes, chefs-lieux ou communes absents)", "calcul"))
+                    continue
+                self._ajouter(c, vers, "ogr")
+                continue
             if rel is None and not os.path.exists(vers):
                 self.r.absentes.append((c["nom"], "calcul impossible : relief (MNT) absent", "calcul"))
                 continue
@@ -307,6 +319,32 @@ class Assembleur:
             except Exception as e:
                 self.r.alertes.append("%s : calcul en échec (%s)" % (c["nom"], e))
 
+    def calcul_reseau(self, dest_noeuds=None):
+        """Carrefours, tronçons à étiqueter et villes / trajets (carte Parcourir)."""
+        cfg = self.cfg_calculs.get("reseau")
+        if not cfg:
+            return False
+        routes = self.objets.get(cfg.get("routes", ""))
+        if routes is None:
+            return False
+        geom, lib, prov = self._emprise()
+        z = QgsGeometry(self.zip_geom)
+        z.transform(QgsCoordinateTransform(self.zip_crs, QgsCoordinateReferenceSystem("EPSG:2154"), self.p))
+        n = cfg.get("noeuds", {})
+        try:
+            eti, villes = rs.calcul_complet(routes, self.objets.get(n.get("chefs_lieux", "")),
+                                            self.objets.get(n.get("communes", "")), geom, z, self.racine, cfg,
+                                            self.p, self.r.info, dest_noeuds)
+        except Exception as e:
+            self.r.alertes.append("Analyse du réseau routier en échec : %s" % e)
+            return False
+        self.routes_eti = "|" + "|".join(eti) + "|"
+        if dest_noeuds:
+            self.r.info("Villes et temps d'accès à la ZIP calculés sur %s%s" % (lib, " (provisoire)" if prov else ""))
+            if not villes:
+                self.r.alertes.append("Aucune ville traversée par au moins 4 branches dans l'emprise d'étude.")
+        return True
+
     def appliquer_calculs(self):
         """Après les styles : bornes du relief et libellés des points haut et bas."""
         rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
@@ -316,6 +354,16 @@ class Assembleur:
         phb = self.objets.get(self.cfg_calculs.get("points_haut_bas", {}).get("cle", ""))
         if phb is not None:
             ca.etiqueter_points_haut_bas(phb)
+        # étiquettes de routes : champ virtuel ETI (1 = segment porteur de l'étiquette du tronçon)
+        cfg = self.cfg_calculs.get("reseau", {})
+        if cfg and self.routes_eti is None:
+            self.calcul_reseau(None)
+        if self.routes_eti is not None:
+            for cle in cfg.get("couches_etiquettes", []):
+                lyr = self.objets.get(cle)
+                if lyr is not None and "ETI" not in lyr.fields().names():
+                    lyr.addExpressionField("if(strpos(@epes_routes_eti, '|' || \"cleabs\" || '|') > 0, 1, 0)",
+                                           QgsField("ETI", QVariant.Int))
 
     def _importer(self, lyr, fichier):
         d = self.doc(os.path.join(self.dc, fichier))
@@ -454,6 +502,8 @@ class Assembleur:
             vars_["region_projet"] = regs
             self.r.info("Régions correspondantes : %s" % regs)
         vars_["epes_tampon_km"] = str(self.tampon_km)
+        if self.routes_eti is not None:
+            vars_["epes_routes_eti"] = self.routes_eti
         if self.calc:
             vars_["epes_emprise_calculs"] = self.calc[4]
             vars_["epes_emprise_provisoire"] = "1" if self.calc[5] else "0"

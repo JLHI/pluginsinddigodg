@@ -71,6 +71,26 @@ def mettre_a_jour_calculs(projet=None):
     elif c:
         msgs.append("Couche « points haut et bas » absente du projet : recréez le projet pour l'ajouter.")
 
+    # villes traversées par au moins 4 branches et temps d'accès à la ZIP (dépendent de l'emprise d'étude)
+    rcfg = cfg.get("reseau", {})
+    nd = couches.get(rcfg.get("noeuds", {}).get("cle"))
+    routes = couches.get(rcfg.get("routes"))
+    if rcfg and nd is not None and routes is not None and zip_geom is not None:
+        from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform
+        from . import reseau as rs
+        z = QgsGeometry(zip_geom)
+        z.transform(QgsCoordinateTransform(zipl.crs(), QgsCoordinateReferenceSystem("EPSG:2154"), p))
+        base = os.path.splitext(os.path.normpath(os.path.join(racine, rcfg["noeuds"]["vers"])))[0]
+        nouveau = "%s_%s.gpkg" % (base, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
+        n = rcfg["noeuds"]
+        eti, villes = rs.calcul_complet(routes, couches.get(n.get("chefs_lieux")), couches.get(n.get("communes")),
+                                        geom, z, racine, rcfg, p, msgs.append, nouveau)
+        nd.setDataSource(nouveau, nd.name(), "ogr")
+        QgsExpressionContextUtils.setProjectVariable(p, "epes_routes_eti", "|" + "|".join(eti) + "|")
+        msgs.append("Villes et temps d'accès : nouveau fichier %s (l'ancien est conservé)" % os.path.basename(nouveau))
+    elif rcfg and nd is None:
+        msgs.append("Couche des villes (nœuds routiers) absente du projet : recréez le projet pour l'ajouter.")
+
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_calculs", lib)
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_provisoire", "1" if prov else "0")
     p.setDirty(True)

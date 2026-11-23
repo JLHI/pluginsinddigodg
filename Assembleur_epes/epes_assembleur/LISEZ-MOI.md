@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.4.0)
+# EPES – Création de projet de mission (prototype 0.4.1)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -7,7 +7,7 @@ Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.4.0.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.4.1.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -30,9 +30,11 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
 ### Mode test : remplacer les données
 
 Case « Mode test : remplacer les données téléchargées et calculées déjà présentes » : les données
-cochées déjà présentes sont **supprimées puis téléchargées à nouveau**, et les couches calculées
-(points haut et bas, courbes, MH en points) sont refaites. Confirmation demandée ; le projet ouvert
-est fermé (fichiers verrouillés). La couche de travail du consultant n'est jamais touchée.
+cochées déjà présentes sont **remplacées par un nouveau téléchargement** (pour un GeoPackage, la
+couche est remplacée à l'intérieur du fichier, ce qui évite les verrous Windows / OneDrive ; un raster
+.tif verrouillé est signalé et laissé tel quel), et les couches calculées (points haut et bas, courbes,
+MH en points) sont refaites. Confirmation demandée ; le projet ouvert est fermé. La couche de travail
+du consultant n'est jamais touchée.
 Hors mode test, la règle reste : une donnée présente n'est jamais écrasée.
 
 ### Fiabilité des téléchargements BD TOPO

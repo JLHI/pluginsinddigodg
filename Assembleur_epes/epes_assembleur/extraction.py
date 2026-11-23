@@ -93,6 +93,9 @@ class Extraction:
 
     def lancer(self):
         from qgis.core import QgsApplication
+        # le cache de l'Atlas des patrimoines est global au module : un échec ne doit pas être réutilisé
+        from .extracteur import connectors
+        connectors._adp_rss_cache.clear()
         QgsApplication.taskManager().addTask(self.tache)
 
     def annuler(self):

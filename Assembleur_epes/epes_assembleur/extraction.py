@@ -115,9 +115,11 @@ def mettre_de_cote(chemin):
     return dest
 
 
-def parametres(zip_source, km, racine, selection):
-    # garde-fou : une donnée déjà présente n'est jamais confiée à l'extracteur (il écraserait le fichier)
-    selection = [s for s in selection if not os.path.exists(fichier_cible(racine, s))]
+def parametres(zip_source, km, racine, selection, forcer=()):
+    # garde-fou : une donnée déjà présente n'est jamais confiée à l'extracteur (il écraserait le fichier),
+    # sauf demande explicite (mode test) : l'extracteur remplace alors la couche À L'INTÉRIEUR du GeoPackage
+    selection = [s for s in selection
+                 if s["nomenclature"] in forcer or not os.path.exists(fichier_cible(racine, s))]
     p = {"INPUT_POLYGON": zip_source, "BUFFER_DISTANCE": km, "OUTPUT_FOLDER": racine,
          "VERBOSE_LOGS": True, "WRITE_LOGS": True}   # détail complet : on voit pourquoi une source est « ignorée »
     for g, pg, pl in GROUPES:
@@ -259,11 +261,21 @@ def journaliser_controle(racine, lignes):
                 % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "\n".join(lignes)))
 
 
-def supprimer(chemin):
-    """Mode test uniquement : supprime un fichier téléchargé ou calculé et ses annexes."""
-    for f in (chemin, chemin + "-wal", chemin + "-shm", chemin + ".aux.xml"):
-        if os.path.exists(f):
-            os.remove(f)
+def supprimer(chemin, essais=5):
+    """Mode test (rasters) : supprime un fichier et ses annexes. Retourne False s'il reste verrouillé
+    (fichier encore ouvert par QGIS ou en cours de synchronisation OneDrive)."""
+    import time
+    from qgis.core import QgsApplication
+    for i in range(essais):
+        try:
+            for f in (chemin, chemin + "-wal", chemin + "-shm", chemin + ".aux.xml"):
+                if os.path.exists(f):
+                    os.remove(f)
+            return True
+        except PermissionError:
+            QgsApplication.processEvents()
+            time.sleep(1)
+    return False
 
 
 def regler_delai_reseau():

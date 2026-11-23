@@ -139,6 +139,8 @@ def _ecrire(couche_mem, chemin, projet):
     opts = QgsVectorFileWriter.SaveVectorOptions()
     opts.driverName = "GPKG"
     opts.layerName = os.path.splitext(os.path.basename(chemin))[0]
+    if os.path.exists(chemin):      # remplacement de la couche dans le fichier (évite le verrou Windows)
+        opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
     res = QgsVectorFileWriter.writeAsVectorFormatV3(couche_mem, chemin, projet.transformContext(), opts)
     if res[0] != QgsVectorFileWriter.NoError:

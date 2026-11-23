@@ -339,6 +339,7 @@ class DialogueGeneration(QDialog):
         Exception explicite : un fichier vide ou illisible coché est mis de côté (renommé), après confirmation."""
         selection, conservees, a_remplacer = [], [], []
         self.a_supprimer = []
+        self.forcer, self.recalculer = set(), False
         remplacer = self.ck_remplacer.isChecked()
         for i in range(self.lst_sources.count()):
             it = self.lst_sources.item(i)
@@ -380,40 +381,50 @@ class DialogueGeneration(QDialog):
         return selection
 
     def _preparer_remplacement(self, racine):
-        """Mode test : confirmation, fermeture du projet (fichiers verrouillés), suppression."""
+        """Mode test : confirmation et fermeture du projet. Les GeoPackage ne sont pas supprimés
+        (Windows et OneDrive peuvent les verrouiller) : la couche est remplacée à l'intérieur du
+        fichier. Seuls les rasters (.tif) sont supprimés avant d'être téléchargés à nouveau."""
+        self.forcer, self.recalculer = set(), False
         if not self.a_supprimer:
             return True
-        calc = []
-        cfg = self._lire_modele("calculs.json")
-        for k in ("points_haut_bas", "courbes"):
-            if isinstance(cfg, dict) and k in cfg:
-                calc.append(cfg[k]["vers"])
-        der = self._lire_modele("derivations.json")
-        if isinstance(der, dict):
-            calc += [d["vers"] for d in der.get("derivations", [])]
-        calc = [c for c in calc if os.path.exists(os.path.join(racine, c))]
         noms = "\n".join("  - %s" % s["nom"] for s in self.a_supprimer)
-        if calc:
-            noms += "\n  + couches calculées : " + ", ".join(os.path.basename(c) for c in calc)
         rep = QMessageBox.question(self, "EPES – mode test",
-                                   "Ces fichiers vont être SUPPRIMÉS puis refaits :\n%s\n\n"
+                                   "Ces données vont être REMPLACÉES par un nouveau téléchargement :\n%s\n\n"
+                                   "Les couches calculées (points haut et bas, courbes, MH en points) seront "
+                                   "refaites à la création du projet.\n"
                                    "Le projet ouvert sera fermé sans enregistrement. "
                                    "La couche de travail du consultant n'est pas touchée.\n\nContinuer ?" % noms)
         if rep != QMessageBox.Yes:
             return False
-        QgsProject.instance().clear()          # libère les fichiers ouverts
+        QgsProject.instance().clear()          # libère au mieux les fichiers ouverts
+        for _ in range(5):
+            QgsApplication.processEvents()
+        self.recalculer = True
         for s in self.a_supprimer:
-            ex.supprimer(ex.fichier_cible(racine, s))
-            self.log("Supprimé (mode test) : %s" % os.path.basename(ex.fichier_cible(racine, s)))
-        for c in calc:
-            ex.supprimer(os.path.join(racine, c))
-            self.log("Supprimé (mode test) : %s" % os.path.basename(c))
+            cible = ex.fichier_cible(racine, s)
+            if cible.lower().endswith(".tif"):
+                if ex.supprimer(cible):
+                    self.log("Supprimé (mode test) : %s" % os.path.basename(cible))
+                else:
+                    self.log("Verrouillé, non remplacé : %s (fermez QGIS ou attendez la fin de la "
+                             "synchronisation OneDrive, puis relancez)" % os.path.basename(cible))
+                    self.attendues = [x for x in getattr(self, "attendues", []) if x is not s]
+                    continue
+            self.forcer.add(s["nomenclature"])
+            self.log("À remplacer (mode test) : %s" % os.path.basename(cible))
         return True
 
     def _lancer_extraction(self, zip_src, km, racine, selection, titre):
         if km < ex.DISTANCE_MIN_KM:
             self._erreur("L'extracteur demande un périmètre d'au moins %s km." % ex.DISTANCE_MIN_KM)
             return False
+        forcer = getattr(self, "forcer", set())
+        selection = [s for s in selection if s["nomenclature"] in forcer
+                     or not os.path.exists(ex.fichier_cible(racine, s))]
+        if not selection:
+            self._occupe(True)
+            self._extraction_finie(True)
+            return True
         self.log("%s – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (titre, len(selection), km))
         for s in selection:
             self.log("   · %s" % s["nom"])
@@ -434,14 +445,15 @@ class DialogueGeneration(QDialog):
                 return
             if len(lots) > 1:
                 self.log("— Lot %d/%d : %s" % (i + 1, len(lots), ", ".join(s["nom"] for s in lots[i])))
-            params = ex.parametres(zip_src, km, racine, lots[i])
+            params = ex.parametres(zip_src, km, racine, lots[i], getattr(self, "forcer", set()))
             self.extraction = ex.Extraction(params, self.log, lambda r: extracteur(i + 1, r))
             self.extraction.lancer()
 
         if tables:
             self.relais_tables = ex.Relais()
             self.relais_tables.message.connect(self.log)
-            self.extraction = tb.TelechargementTables(tables, racine, self.relais_tables, lambda: extracteur(0, True))
+            self.extraction = tb.TelechargementTables(tables, racine, self.relais_tables, lambda: extracteur(0, True),
+                                                      getattr(self, "forcer", set()))
             self.extraction.lancer()
         else:
             extracteur()
@@ -562,7 +574,7 @@ class DialogueGeneration(QDialog):
                        "nom_projet_epes": self.le_nom.text().strip(),
                        "nom_client": self.le_client.text().strip()}
             rapport = Assembleur(prj, c["composants"], c["racine"], zip_copie, c["km"], valeurs,
-                                 journal=self.log).executer()
+                                 journal=self.log, recalculer=getattr(self, "recalculer", False)).executer()
             ok = prj.write()
             chemin_rapport = os.path.splitext(c["sortie"])[0] + "_rapport_generation.txt"
             with open(chemin_rapport, "w", encoding="utf-8") as f:

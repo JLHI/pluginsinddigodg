@@ -71,7 +71,8 @@ class Assembleur:
     """
 
     def __init__(self, projet, dossier_composants, racine, zip_couche, tampon_km,
-                 valeurs_mission=None, journal=None):
+                 valeurs_mission=None, journal=None, recalculer=False):
+        self.recalculer = recalculer      # mode test : refaire les couches calculées existantes
         self.p = projet
         self.dc = dossier_composants
         self.racine = racine
@@ -156,7 +157,7 @@ class Assembleur:
     def _deriver(self, d):
         """Crée le fichier dérivé (ex. centroïdes) s'il n'existe pas. Ne modifie jamais la source."""
         vers = os.path.normpath(os.path.join(self.racine, d["vers"]))
-        if os.path.exists(vers):
+        if os.path.exists(vers) and not self.recalculer:
             return vers
         fich, sep, suite = d["depuis"].partition("|")
         src_path = os.path.normpath(os.path.join(self.racine, fich))
@@ -183,6 +184,8 @@ class Assembleur:
         opts = QgsVectorFileWriter.SaveVectorOptions()
         opts.driverName = "GPKG"
         opts.layerName = os.path.splitext(os.path.basename(vers))[0]
+        if os.path.exists(vers):
+            opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
         os.makedirs(os.path.dirname(vers), exist_ok=True)
         res = QgsVectorFileWriter.writeAsVectorFormatV3(pts, vers, self.p.transformContext(), opts)
         if res[0] != QgsVectorFileWriter.NoError:
@@ -288,7 +291,7 @@ class Assembleur:
                 self.r.absentes.append((c["nom"], "calcul impossible : relief (MNT) absent", "calcul"))
                 continue
             try:
-                if os.path.exists(vers):
+                if os.path.exists(vers) and not self.recalculer:
                     self.r.alertes.append("%s : fichier calculé existant conservé (%s)" % (c["nom"], cfg["vers"]))
                 elif quoi == "courbes":
                     n = ca.courbes_de_niveau(rel.source(), vers, cfg.get("intervalle", 20), self.p)

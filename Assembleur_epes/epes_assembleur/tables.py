@@ -64,10 +64,10 @@ def correspondance(champs, attendues, alias):
     return renommer
 
 
-def telecharger(t, racine, message):
-    """Télécharge une table ; retourne (chemin, nb lignes). Ne remplace jamais un fichier existant."""
+def telecharger(t, racine, message, forcer=False):
+    """Télécharge une table ; retourne (chemin, nb lignes). Ne remplace un fichier existant qu'en mode test."""
     cible = os.path.join(racine, t["dossier"], t["nomenclature"] + ".gpkg")
-    if os.path.exists(cible):
+    if os.path.exists(cible) and not forcer:
         message("   = %s : déjà présent, conservé" % t["name"])
         return cible, None
     src = charger_table(t)
@@ -96,6 +96,8 @@ def telecharger(t, racine, message):
     opts = QgsVectorFileWriter.SaveVectorOptions()
     opts.driverName = "GPKG"
     opts.layerName = t["nomenclature"]
+    if os.path.exists(cible):
+        opts.actionOnExistingFile = QgsVectorFileWriter.CreateOrOverwriteLayer
     res = QgsVectorFileWriter.writeAsVectorFormatV3(mem, cible, QgsProject.instance().transformContext(), opts)
     if res[0] != QgsVectorFileWriter.NoError:
         raise IOError("écriture impossible : %s" % res[1])
@@ -117,8 +119,9 @@ def journaliser(racine, resultats):
 class TelechargementTables:
     """Tâche de fond ; `fin()` appelé dans le fil principal."""
 
-    def __init__(self, tables, racine, relais, fin):
+    def __init__(self, tables, racine, relais, fin, forcer=()):
         self.tables, self.racine, self.relais, self.fin = tables, racine, relais, fin
+        self.forcer = set(forcer)
         self.tache = QgsTask.fromFunction("EPES – tables PostgreSQL", self._executer, on_finished=self._fini)
 
     def _executer(self, tache):
@@ -128,7 +131,7 @@ class TelechargementTables:
                 break
             self.relais.message.emit("┌── %s (%s.%s)" % (t["name"], t["schema"], t["table"]))
             try:
-                chemin, n = telecharger(t, self.racine, self.relais.message.emit)
+                chemin, n = telecharger(t, self.racine, self.relais.message.emit, t["nomenclature"] in self.forcer)
                 self.relais.message.emit("└─ ✓ %s%s" % (os.path.basename(chemin), "" if n is None else " : %d ligne(s)" % n))
                 res.append((t["name"], n, None))
             except Exception as e:

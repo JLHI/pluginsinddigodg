@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.2.4)
+# EPES – Création de projet de mission (prototype 0.3.0)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -7,7 +7,7 @@ Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.2.4.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.3.0.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -52,6 +52,19 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - renseigne les variables : code mission, nom, client, périmètre, et calcule
   **départements et régions** touchés par la ZIP + périmètre.
 
+## Emprise des cartes et calculs
+
+- **Emprise des cartes** : la carte principale de chaque mise en page est calée sur l'**AEPE**
+  (+ marge `@epes_marge_carte_m`, 500 m par défaut). Tant que l'AEPE n'est pas dessinée, elle est
+  calée sur la **ZIP + périmètre** ; elle bascule seule sur l'AEPE dès qu'elle existe. L'atlas 2-3-11
+  reste piloté par l'atlas.
+- **Calculs à la création** (`calculs.json`) : bornes de l'analyse thématique du relief et points haut
+  et bas sur l'AEPE (à défaut ZIP + périmètre, signalé « provisoire »), courbes de niveau tous les 20 m
+  à partir du MNT. Un fichier calculé déjà présent est conservé.
+- **Menu EPES › Mettre à jour les calculs** : à lancer quand l'AEPE est dessinée (ou modifiée).
+  Recale le relief, recalcule les points haut et bas dans un **nouveau fichier daté** (l'ancien reste),
+  met à jour les libellés de légende. Enregistrer ensuite le projet.
+
 ## Sources propres au modèle
 
 `modeles/<modèle>/extraction.json` complète l'extracteur EPES sans modifier son code :
@@ -79,4 +92,6 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - Les fonds web (Géoplateforme, OSM…) exigent un accès réseau au moment de la génération.
 - Le contexte éolien DREAL (sources hors mission dans le modèle) n'est pas chargé : à intégrer à l'extracteur.
 - Cartes 2-3-12 et 2-3-13 : pas encore dans le modèle.
+- Habiter (2-3-03) : le rattachement des communes aux aires d'étude (champs `ae`, `densit_pop`)
+  n'est pas encore calculé par le plugin.
 - Pas encore de bouton « Mettre à jour depuis le modèle ».

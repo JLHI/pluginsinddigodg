@@ -199,3 +199,33 @@ def courbes_de_niveau(chemin_raster, chemin, intervalle, projet):
     mem.dataProvider().addFeatures(feats)
     _ecrire(mem, chemin, projet)
     return len(feats)
+
+
+def categories_depuis_donnees(couche, champ=None):
+    """Reconstruit un rendu catégorisé à partir des valeurs présentes dans la donnée :
+    chaque valeur devient une entrée de légende (libellé = valeur). Les symboles du modèle sont
+    réutilisés à tour de rôle. Retourne le nombre de catégories, 0 si la couche n'est pas concernée."""
+    from qgis.core import QgsCategorizedSymbolRenderer, QgsRendererCategory
+    ren = couche.renderer()
+    if ren is None or ren.type() != "categorizedSymbol":
+        return 0
+    attr = champ or ren.classAttribute()
+    idx = couche.fields().lookupField(attr)
+    if idx < 0:
+        return 0
+    attr = couche.fields().at(idx).name()
+    anciennes = ren.categories()            # garder la liste vivante : les symboles lui appartiennent
+    modeles = [c.symbol().clone() for c in anciennes if c.symbol() is not None]
+    if not modeles and ren.sourceSymbol() is not None:
+        modeles = [ren.sourceSymbol().clone()]
+    if not modeles:
+        return 0
+    valeurs = sorted(v for v in couche.uniqueValues(idx) if v is not None and str(v) != "NULL")
+    cats = [QgsRendererCategory(v, modeles[i % len(modeles)].clone(), str(v)) for i, v in enumerate(valeurs)]
+    source = ren.sourceSymbol().clone() if ren.sourceSymbol() is not None else None
+    nouveau = QgsCategorizedSymbolRenderer(attr, cats)
+    if source is not None:
+        nouveau.setSourceSymbol(source)
+    couche.setRenderer(nouveau)
+    couche.triggerRepaint()
+    return len(cats)

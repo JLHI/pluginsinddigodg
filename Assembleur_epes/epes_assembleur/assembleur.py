@@ -364,6 +364,13 @@ class Assembleur:
                 if lyr is not None and "ETI" not in lyr.fields().names():
                     lyr.addExpressionField("if(strpos(@epes_routes_eti, '|' || \"cleabs\" || '|') > 0, 1, 0)",
                                            QgsField("ETI", QVariant.Int))
+        # catégories construites à partir des données (ex. liste des GR / GRP dans la légende)
+        for cle, c in self.cfg_calculs.get("categories_depuis_donnees", {}).items():
+            lyr = self.objets.get(cle)
+            if lyr is not None:
+                n = ca.categories_depuis_donnees(lyr, c.get("champ"))
+                if n:
+                    self.r.info("%s : %d élément(s) listés en légende" % (lyr.name(), n))
 
     def _importer(self, lyr, fichier):
         d = self.doc(os.path.join(self.dc, fichier))

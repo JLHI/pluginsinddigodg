@@ -18,6 +18,8 @@ from qgis.core import (
     QgsRasterLayer, QgsReadWriteContext, QgsVectorLayer, QgsVectorLayerJoinInfo,
 )
 
+from . import calculs as ca
+
 RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
 FOURNISSEURS_RASTER_WEB = ("wms", "xyz", "arcgismapserver", "wcs")
 
@@ -81,6 +83,14 @@ class Assembleur:
         self.couches = lire_json(self.dc, "couches.json")
         self.arbre = lire_json(self.dc, "arbre.json")
         self.conf = lire_json(self.dc, "projet.json")
+        chemin_c = os.path.join(self.dc, "calculs.json")
+        self.cfg_calculs = {}
+        if os.path.exists(chemin_c):
+            with open(chemin_c, encoding="utf-8") as f:
+                self.cfg_calculs = json.load(f)
+        self.cles_calculees = {self.cfg_calculs[k]["cle"]: k for k in ("points_haut_bas", "courbes")
+                               if k in self.cfg_calculs}
+        self.calc = None
         chemin_e = os.path.join(self.dc, "extraction.json")
         self.alternatives = {}
         if os.path.exists(chemin_e):
@@ -118,6 +128,7 @@ class Assembleur:
         self.fichiers_initiaux()
         self.creer_couches()
         self.styles()
+        self.appliquer_calculs()
         self.jointures()
         self.construire_arbre()
         self.themes()
@@ -184,7 +195,26 @@ class Assembleur:
         chemin = os.path.normpath(os.path.join(self.racine, fich))
         return chemin + (sep + suite if sep else ""), os.path.exists(chemin)
 
+    def _ajouter(self, c, src, prov):
+        nom = c["nom"]
+        lyr = QgsRasterLayer(src, nom, prov) if c["type"] == "raster" else QgsVectorLayer(src, nom, prov)
+        if not lyr.isValid() and "|layername=" in src and c["type"] != "raster":
+            # le fichier existe mais la couche interne porte un autre nom (ex. nom donné par l'extracteur)
+            autre = QgsVectorLayer(src.split("|")[0], nom, prov)
+            if autre.isValid():
+                lyr = autre
+                self.r.alertes.append("%s : couche interne attendue absente, première couche du fichier utilisée" % nom)
+        if not lyr.isValid():
+            self.r.invalides.append((nom, src.split("|")[0]))
+            return None
+        self.p.addMapLayer(lyr, False)
+        self.ids[c["cle"]] = lyr.id()
+        self.objets[c["cle"]] = lyr
+        self.r.chargees.append(nom)
+        return lyr
+
     def creer_couches(self):
+        differees = []
         for c in self.couches:
             cle, nom, prov = c["cle"], c["nom"], c["fournisseur"]
             if c["origine"].startswith("entrée"):
@@ -199,6 +229,9 @@ class Assembleur:
                     if os.path.exists(chemin_alt):
                         src, existe = chemin_alt + (("|" + alt.split("|", 1)[1]) if "|" in alt else ""), True
                         break
+                if not existe and cle in self.cles_calculees:
+                    differees.append(c)        # calculée après le chargement du relief et des aires
+                    continue
                 if not existe and cle in self.derivations:
                     derive = self._deriver(self.derivations[cle])
                     if derive:
@@ -206,25 +239,76 @@ class Assembleur:
                 if not existe:
                     self.r.absentes.append((nom, src.split("|")[0].replace(self.racine, "…"), c["origine"]))
                     continue
-            if c["type"] == "raster":
-                lyr = QgsRasterLayer(src, nom, prov)
-            else:
-                lyr = QgsVectorLayer(src, nom, prov)
-            if not lyr.isValid() and "|layername=" in src and c["type"] != "raster":
-                # le fichier existe mais la couche interne porte un autre nom (ex. nom donné par l'extracteur)
-                base = src.split("|")[0]
-                autre = QgsVectorLayer(base, nom, prov)
-                if autre.isValid():
-                    lyr = autre
-                    self.r.alertes.append("%s : couche interne attendue absente, première couche du fichier utilisée" % nom)
-            if not lyr.isValid():
-                self.r.invalides.append((nom, src.split("|")[0]))
-                continue
-            self.p.addMapLayer(lyr, False)
-            self.ids[cle] = lyr.id()
-            self.objets[cle] = lyr
-            self.r.chargees.append(nom)
+            self._ajouter(c, src, prov)
+        if differees:
+            self.calculer(differees)
         self.r.info("Couches chargées : %d / %d" % (len(self.objets), len(self.couches)))
+
+    # ------------------------------------------------------------ calculs
+    def _emprise(self):
+        e = self.cfg_calculs.get("emprise", {})
+        aires = self.objets.get(e.get("cle_aires", ""))
+        return ca.emprise_etude(self.p, aires, self.zip_geom, self.zip_crs, self.tampon_km,
+                                e.get("champ", "ae"), e.get("valeur", "AEPE"))
+
+    def _extremes(self):
+        if self.calc is not None:
+            return self.calc
+        rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
+        if rel is None:
+            self.calc = False
+            return False
+        geom, lib, prov = self._emprise()
+        if geom is None:
+            self.calc = False
+            return False
+        try:
+            vmin, vmax, pmin, pmax = ca.extremes_raster(rel.source(), geom)
+            self.calc = (vmin, vmax, pmin, pmax, lib, prov)
+            self.r.info("Relief sur %s%s : %d à %d m" % (lib, " (provisoire)" if prov else "", round(vmin), round(vmax)))
+            if prov:
+                self.r.alertes.append("Calculs du relief sur une emprise PROVISOIRE (%s) : l'AEPE n'est pas "
+                                      "encore dessinée. Après saisie : EPES › Mettre à jour les calculs." % lib)
+        except Exception as e:
+            self.r.alertes.append("Calcul du relief impossible : %s" % e)
+            self.calc = False
+        return self.calc
+
+    def calculer(self, differees):
+        rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
+        for c in differees:
+            quoi = self.cles_calculees[c["cle"]]
+            cfg = self.cfg_calculs[quoi]
+            vers = os.path.normpath(os.path.join(self.racine, cfg["vers"]))
+            if rel is None and not os.path.exists(vers):
+                self.r.absentes.append((c["nom"], "calcul impossible : relief (MNT) absent", "calcul"))
+                continue
+            try:
+                if os.path.exists(vers):
+                    self.r.alertes.append("%s : fichier calculé existant conservé (%s)" % (c["nom"], cfg["vers"]))
+                elif quoi == "courbes":
+                    n = ca.courbes_de_niveau(rel.source(), vers, cfg.get("intervalle", 20), self.p)
+                    self.r.info("Courbes de niveau calculées : %d (équidistance %s m)" % (n, cfg.get("intervalle", 20)))
+                elif quoi == "points_haut_bas":
+                    x = self._extremes()
+                    if not x:
+                        self.r.absentes.append((c["nom"], "calcul impossible (emprise ou relief)", "calcul"))
+                        continue
+                    ca.ecrire_points_haut_bas(vers, x[0], x[1], x[2], x[3], self.p)
+                    self.r.info("Points haut et bas calculés sur %s" % x[4])
+                self._ajouter(c, vers, "ogr")
+            except Exception as e:
+                self.r.alertes.append("%s : calcul en échec (%s)" % (c["nom"], e))
+
+    def appliquer_calculs(self):
+        """Après les styles : bornes du relief et libellés des points haut et bas."""
+        rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
+        x = self._extremes() if rel is not None else False
+        if x and ca.appliquer_bornes_relief(rel, x[0], x[1]):
+            self.r.info("Analyse thématique du relief recalée : %d à %d m" % (round(x[0]), round(x[1])))
+        phb = self.objets.get(self.cfg_calculs.get("points_haut_bas", {}).get("cle", ""))
+        if phb is not None:
+            ca.etiqueter_points_haut_bas(phb)
 
     def _importer(self, lyr, fichier):
         d = self.doc(os.path.join(self.dc, fichier))
@@ -348,6 +432,9 @@ class Assembleur:
             vars_["region_projet"] = regs
             self.r.info("Régions correspondantes : %s" % regs)
         vars_["epes_tampon_km"] = str(self.tampon_km)
+        if self.calc:
+            vars_["epes_emprise_calculs"] = self.calc[4]
+            vars_["epes_emprise_provisoire"] = "1" if self.calc[5] else "0"
         vars_["epes_zip_source"] = self.zip_src
         for k, v in vars_.items():
             QgsExpressionContextUtils.setProjectVariable(self.p, k, v)

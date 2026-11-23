@@ -18,6 +18,7 @@ from qgis.gui import QgsFileWidget, QgsMapLayerComboBox
 
 from .assembleur import Assembleur
 from . import extraction as ex
+from . import tables as tb
 
 ICI = os.path.dirname(__file__)
 DOSSIER_MODELES = os.path.join(ICI, "modeles")
@@ -136,6 +137,11 @@ class DialogueGeneration(QDialog):
         self.bt_annuler.setEnabled(False)
         self.bt_annuler.clicked.connect(self._annuler)
         bb.addButton(self.bt_annuler, QDialogButtonBox.ActionRole)
+        self.bt_relancer = QPushButton("Relancer les téléchargements manquants")
+        self.bt_relancer.setToolTip("Télécharge seulement les données cochées encore absentes (ou en échec), "
+                                    "sans créer de projet. Les données présentes ne sont pas écrasées.")
+        self.bt_relancer.clicked.connect(self.telecharger_seulement)
+        bb.addButton(self.bt_relancer, QDialogButtonBox.ActionRole)
         self.bt_go = QPushButton("Créer le projet")
         self.bt_go.setDefault(True)
         bb.addButton(self.bt_go, QDialogButtonBox.AcceptRole)
@@ -198,6 +204,7 @@ class DialogueGeneration(QDialog):
         if isinstance(extra, dict):
             self.nomenc_modele |= set(extra.get("a_cocher", []))
             ex.ajouter_sources(extra.get("sources_supplementaires", []))
+            ex.ajouter_tables(extra.get("tables_supplementaires", []))
             self.sources = ex.sources_disponibles()
         self.lst_sources.clear()
         for s in self.sources:
@@ -218,14 +225,31 @@ class DialogueGeneration(QDialog):
 
     def _marquer_presentes(self, *a):
         racine = self.fw_racine.filePath()
+        etat = ex.etat_dernier_lancement(racine) if racine and os.path.isdir(racine) else {}
+        self.douteux = set()
         for i in range(self.lst_sources.count()):
             it = self.lst_sources.item(i)
             s = it.data(Qt.UserRole)
-            present = bool(racine) and os.path.exists(ex.fichier_cible(racine, s))
+            cible = ex.fichier_cible(racine, s) if racine else ""
+            present = bool(racine) and os.path.exists(cible)
             base = "%s – %s" % (s["groupe"], s["nom"])
-            it.setText(base + ("   (déjà présente, conservée)" if present else ""))
             fl = it.flags()
-            it.setFlags((fl & ~Qt.ItemIsUserCheckable) if present else (fl | Qt.ItemIsUserCheckable))
+            if present and ex.fichier_douteux(cible):
+                self.douteux.add(s["nomenclature"])
+                it.setText(base + "   (fichier vide ou illisible : cocher pour le relancer)")
+                it.setFlags(fl | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Unchecked)
+            elif present:
+                it.setText(base + "   (déjà présente, conservée)")
+                it.setFlags(fl & ~Qt.ItemIsUserCheckable)
+            else:
+                st = etat.get(s["nom"])
+                suffixe = {"echec": "   (échec au dernier téléchargement)",
+                           "ignore": "   (rien reçu au dernier téléchargement)"}.get(st, "")
+                it.setText(base + suffixe)
+                it.setFlags(fl | Qt.ItemIsUserCheckable)
+                if st in ("echec", "ignore"):
+                    it.setCheckState(Qt.Checked)
 
     # ------------------------------------------------------- propositions
     def _zip_change(self, *a):
@@ -261,7 +285,7 @@ class DialogueGeneration(QDialog):
 
     def _occupe(self, oui, telechargement=False):
         self.en_cours = oui
-        for w in (self.bt_go, self.cb_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
+        for w in (self.bt_go, self.bt_relancer, self.cb_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
                   self.lst_sources, self.ck_extraction):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
@@ -282,12 +306,10 @@ class DialogueGeneration(QDialog):
             return
         super().reject()
 
-    def generer(self):
+    def _verifier_entree(self):
         zip_l = self.cb_zip.currentLayer()
         km = lire_distance(self.le_distance.text())
         racine = self.fw_racine.filePath()
-        sortie = self.fw_sortie.filePath()
-        composants = self.cb_modele.currentData()
         if zip_l is None:
             return self._erreur("Choisissez la couche de la ZIP (ajoutez-la d'abord au projet).")
         if zip_l.providerType() == "memory":
@@ -296,6 +318,93 @@ class DialogueGeneration(QDialog):
             return self._erreur("Indiquez le périmètre autour de la ZIP, en km.")
         if not racine or not os.path.isdir(racine):
             return self._erreur("Indiquez le dossier de la mission.")
+        self.reglages.setValue(CLE_REGLAGES + "distance", self.le_distance.text())
+        return zip_l, km, racine
+
+    def _selection(self, racine):
+        """Sources à télécharger. Règle : une donnée présente n'est jamais écrasée.
+        Exception explicite : un fichier vide ou illisible coché est mis de côté (renommé), après confirmation."""
+        selection, conservees, a_remplacer = [], [], []
+        for i in range(self.lst_sources.count()):
+            it = self.lst_sources.item(i)
+            s = it.data(Qt.UserRole)
+            coche = it.checkState() == Qt.Checked
+            if os.path.exists(ex.fichier_cible(racine, s)):
+                if coche and s["nomenclature"] in getattr(self, "douteux", set()):
+                    a_remplacer.append(s)
+                elif coche or s["nomenclature"] in self.nomenc_modele:
+                    conservees.append(s)
+                continue
+            if coche:
+                selection.append(s)
+        if a_remplacer:
+            noms = "\n".join("  - %s" % s["nom"] for s in a_remplacer)
+            rep = QMessageBox.question(self, "EPES", "Ces fichiers sont vides ou illisibles :\n%s\n\n"
+                                       "Les mettre de côté (renommés en .ancien_…, non supprimés) "
+                                       "et les télécharger à nouveau ?" % noms)
+            if rep == QMessageBox.Yes:
+                for s in a_remplacer:
+                    dest = ex.mettre_de_cote(ex.fichier_cible(racine, s))
+                    self.log("Mis de côté : %s" % os.path.basename(dest))
+                    selection.append(s)
+            else:
+                conservees += a_remplacer
+        if conservees:
+            self.log("Données déjà présentes, conservées sans re-téléchargement : %d" % len(conservees))
+            for s in conservees:
+                self.log("   = %s" % s["nom"])
+        return selection
+
+    def _lancer_extraction(self, zip_l, km, racine, selection, titre):
+        if km < ex.DISTANCE_MIN_KM:
+            self._erreur("L'extracteur demande un périmètre d'au moins %s km." % ex.DISTANCE_MIN_KM)
+            return False
+        self.log("%s – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (titre, len(selection), km))
+        for s in selection:
+            self.log("   · %s" % s["nom"])
+        self.attendues = selection
+        self._occupe(True, telechargement=True)
+        tables = [s["def"] for s in selection if s["groupe"] == "Tables"]
+        sources = [s for s in selection if s["groupe"] != "Tables"]
+
+        def extracteur():
+            if not sources:
+                self._extraction_finie(True)
+                return
+            params = ex.parametres(zip_l.source(), km, racine, sources)
+            self.extraction = ex.Extraction(params, self.log, self._extraction_finie)
+            self.extraction.lancer()
+
+        if tables:
+            self.relais_tables = ex.Relais()
+            self.relais_tables.message.connect(self.log)
+            self.extraction = tb.TelechargementTables(tables, racine, self.relais_tables, extracteur)
+            self.extraction.lancer()
+        else:
+            extracteur()
+        return True
+
+    def telecharger_seulement(self):
+        entree = self._verifier_entree()
+        if not entree:
+            return False
+        zip_l, km, racine = entree
+        self.mode = "telechargement"
+        self.journal.clear()
+        selection = self._selection(racine)
+        if not selection:
+            self.log("Rien à télécharger : toutes les données cochées sont présentes.")
+            return True
+        self.contexte = {"racine": racine}
+        return self._lancer_extraction(zip_l, km, racine, selection, "Relance")
+
+    def generer(self):
+        entree = self._verifier_entree()
+        if not entree:
+            return False
+        zip_l, km, racine = entree
+        sortie = self.fw_sortie.filePath()
+        composants = self.cb_modele.currentData()
         if not composants:
             return self._erreur("Aucun modèle disponible.")
         if not sortie:
@@ -309,49 +418,36 @@ class DialogueGeneration(QDialog):
                                        "Il sera fermé sans enregistrement à la fin du traitement. Continuer ?")
             if rep != QMessageBox.Yes:
                 return False
-        self.reglages.setValue(CLE_REGLAGES + "distance", self.le_distance.text())
+        self.mode = "creation"
         self.contexte = {"zip_source": zip_l.source(), "zip_nom": zip_l.name(), "zip_prov": zip_l.providerType(),
                          "km": km, "racine": racine, "sortie": sortie, "composants": composants}
         self.journal.clear()
-
-        selection, conservees = [], []
+        selection = self._selection(racine) if self.ck_extraction.isChecked() else []
+        if selection:
+            return self._lancer_extraction(zip_l, km, racine, selection, "1/2")
         if self.ck_extraction.isChecked():
-            for i in range(self.lst_sources.count()):
-                it = self.lst_sources.item(i)
-                s = it.data(Qt.UserRole)
-                if os.path.exists(ex.fichier_cible(racine, s)):   # règle : jamais d'écrasement
-                    if s["nomenclature"] in self.nomenc_modele or it.checkState() == Qt.Checked:
-                        conservees.append(s)
-                    continue
-                if it.checkState() == Qt.Checked:
-                    selection.append(s)
-        if conservees:
-            self.log("Données déjà présentes, conservées sans re-téléchargement : %d" % len(conservees))
-            for s in conservees:
-                self.log("   = %s" % s["nom"])
-        if self.ck_extraction.isChecked() and selection:
-            if km < ex.DISTANCE_MIN_KM:
-                return self._erreur("L'extracteur demande un périmètre d'au moins %s km." % ex.DISTANCE_MIN_KM)
-            self.log("1/2 – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (len(selection), km))
-            for s in selection:
-                self.log("   · %s" % s["nom"])
-            self._occupe(True, telechargement=True)
-            params = ex.parametres(zip_l.source(), km, racine, selection)
-            self.extraction = ex.Extraction(params, self.log, self._extraction_finie)
-            self.extraction.lancer()
-        else:
-            if self.ck_extraction.isChecked():
-                self.log("1/2 – Données déjà présentes : pas de téléchargement.")
-            self._occupe(True)
-            self._assembler()
+            self.log("1/2 – Données déjà présentes : pas de téléchargement.")
+        self._occupe(True)
+        self._assembler()
         return True
 
     def _extraction_finie(self, ok):
         self.log("Téléchargement %s." % ("terminé" if ok else "interrompu ou en échec (voir messages ci-dessus)"))
         self.extraction = None
         self.bt_annuler.setEnabled(False)
+        racine = self.contexte["racine"]
+        manquantes = [s["nom"] for s in getattr(self, "attendues", [])
+                      if not os.path.exists(ex.fichier_cible(racine, s))]
+        if manquantes:
+            self.log("Toujours manquantes (%d) : %s" % (len(manquantes), ", ".join(manquantes)))
+            self.log("→ bouton « Relancer les téléchargements manquants » pour réessayer.")
+        else:
+            self.log("Toutes les données demandées sont présentes.")
         self._marquer_presentes()
-        self._assembler()
+        if self.mode == "creation":
+            self._assembler()
+        else:
+            self._occupe(False)
 
     def _assembler(self):
         c = self.contexte

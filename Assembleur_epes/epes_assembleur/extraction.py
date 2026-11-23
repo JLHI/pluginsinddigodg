@@ -13,6 +13,15 @@ from .extracteur.sources import DEFAULT_CONFIG
 GROUPES = [("Communs", "GROUP_COMMUNS", "LAYERS_COMMUNS"), ("Paysage", "GROUP_PAYSAGE", "LAYERS_PAYSAGE"),
            ("EIE", "GROUP_EIE", "LAYERS_EIE"), ("MNB", "GROUP_MNB", "LAYERS_MNB")]
 DISTANCE_MIN_KM = 0.5   # minimum accepté par l'extracteur
+TABLES = []             # tables PostgreSQL sans géométrie déclarées par le modèle (extraction.json)
+
+
+def ajouter_tables(tables):
+    for t in tables or []:
+        if t.get("id") and not any(x["id"] == t["id"] for x in TABLES):
+            TABLES.append(dict(t))
+
+
 def ajouter_sources(supplementaires):
     """Ajoute à la configuration de l'extracteur (en mémoire) les sources propres au modèle.
     Le fichier sources.py n'est pas modifié. Sans effet si l'identifiant existe déjà."""
@@ -38,6 +47,10 @@ def sources_disponibles():
             res.append({"groupe": g, "index": i, "nom": s.get("name", s["id"]),
                         "nomenclature": s.get("nomenclature", s["id"]), "type": s.get("type", ""),
                         "dossier": s.get("target", {}).get("folder", "")})
+    for t in TABLES:
+        res.append({"groupe": "Tables", "index": None, "nom": t.get("name", t["id"]),
+                    "nomenclature": t["nomenclature"], "type": "table_postgres",
+                    "dossier": t["dossier"], "def": t})
     return res
 
 
@@ -60,6 +73,46 @@ def nomenclatures_du_modele(couches, derivations=None):
 def fichier_cible(racine, s):
     ext = ".tif" if s["type"].startswith("raster") else ".gpkg"
     return os.path.join(racine, s["dossier"], s["nomenclature"] + ext)
+
+
+def etat_dernier_lancement(racine):
+    """Lit le dernier bloc des journaux de l'extracteur : {nom de source: 'ok' | 'echec' | 'ignore'}."""
+    etat = {}
+    for dossier in ("4-DATA VECTEUR", "3-DATA RASTER", "2-DATA TABLEUR"):
+        chemin = os.path.join(racine, dossier, "EpesDataExtractorLogs.log")
+        if not os.path.exists(chemin):
+            continue
+        try:
+            with open(chemin, encoding="utf-8") as f:
+                blocs = f.read().split("=== EpesDataExtractor")
+        except Exception:
+            continue
+        for ligne in blocs[-1].splitlines():
+            ligne = ligne.strip()
+            if ligne.startswith("✓ "):
+                etat[ligne[2:].split(" : ")[0].strip()] = "ok"
+            elif ligne.startswith("✗ "):
+                etat[ligne[2:].split(" — ")[0].strip()] = "echec"
+            elif ligne.startswith("— ") and ligne.endswith("(ignoré)"):
+                etat[ligne[2:-len("(ignoré)")].strip()] = "ignore"
+    return etat
+
+
+def fichier_douteux(chemin):
+    """Fichier présent mais illisible ou sans aucune entité (téléchargement probablement raté)."""
+    from qgis.core import QgsRasterLayer, QgsVectorLayer
+    if chemin.lower().endswith(".tif"):
+        return not QgsRasterLayer(chemin, "t", "gdal").isValid()
+    lyr = QgsVectorLayer(chemin, "t", "ogr")
+    return (not lyr.isValid()) or lyr.featureCount() == 0
+
+
+def mettre_de_cote(chemin):
+    """Renomme un fichier douteux (jamais supprimé ni écrasé) pour permettre un nouveau téléchargement."""
+    import datetime
+    dest = "%s.ancien_%s" % (chemin, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
+    os.rename(chemin, dest)
+    return dest
 
 
 def parametres(zip_source, km, racine, selection):

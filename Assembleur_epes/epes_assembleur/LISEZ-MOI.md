@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.3.0)
+# EPES – Création de projet de mission (prototype 0.4.0)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -7,7 +7,7 @@ Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.3.0.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.4.0.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -26,6 +26,21 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
    ni re-téléchargées**.
 5. **Créer le projet** : (1) téléchargement en tâche de fond (annulable), puis (2) création du projet.
    Un rapport `<projet>_rapport_generation.txt` est écrit à côté du projet.
+
+### Mode test : remplacer les données
+
+Case « Mode test : remplacer les données téléchargées et calculées déjà présentes » : les données
+cochées déjà présentes sont **supprimées puis téléchargées à nouveau**, et les couches calculées
+(points haut et bas, courbes, MH en points) sont refaites. Confirmation demandée ; le projet ouvert
+est fermé (fichiers verrouillés). La couche de travail du consultant n'est jamais touchée.
+Hors mode test, la règle reste : une donnée présente n'est jamais écrasée.
+
+### Fiabilité des téléchargements BD TOPO
+
+Les flux WFS de la Géoplateforme (BD TOPO…) sont téléchargés **un par un** (en parallèle, le service
+coupe des pages), avec un délai réseau porté à 5 min. Après téléchargement, le nombre d'entités reçues
+est comparé au nombre annoncé par le serveur : une couche incomplète est signalée dans le journal et
+proposée à la relance (« fichier incomplet »).
 
 ### Relancer les téléchargements ratés
 
@@ -65,6 +80,12 @@ projet déjà créé viendra avec la fonction de mise à jour).
   Recale le relief, recalcule les points haut et bas dans un **nouveau fichier daté** (l'ancien reste),
   met à jour les libellés de légende. Enregistrer ensuite le projet.
 
+- **Couverture** : si les cartes calées sur l'AEPE dépassent la zone téléchargée (ZIP + périmètre),
+  le rapport l'indique avec le périmètre conseillé.
+- **Champs calculés** (`calculs.json` › `champs_calcules`) : pour Habiter, `ae` (aire d'étude la plus
+  proche contenant le chef-lieu), `surface` (km²) et `densit_pop` (population / surface de la commune)
+  sont ajoutés en champs virtuels à la couche des chefs-lieux s'ils n'existent pas dans la donnée.
+
 ## Sources propres au modèle
 
 `modeles/<modèle>/extraction.json` complète l'extracteur EPES sans modifier son code :
@@ -92,6 +113,7 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - Les fonds web (Géoplateforme, OSM…) exigent un accès réseau au moment de la génération.
 - Le contexte éolien DREAL (sources hors mission dans le modèle) n'est pas chargé : à intégrer à l'extracteur.
 - Cartes 2-3-12 et 2-3-13 : pas encore dans le modèle.
-- Habiter (2-3-03) : le rattachement des communes aux aires d'étude (champs `ae`, `densit_pop`)
-  n'est pas encore calculé par le plugin.
+- Habiter (2-3-03) : les textes « Population », « Vendée : 104 hab/km2 », « Deux-Sèvres : 63 hab/km2 »
+  du cartouche sont encore écrits en dur (valeurs de Largeasse) ; idem pour les noms de départements
+  « Vendée » / « Deux-Sèvres » posés sur les cartes.
 - Pas encore de bouton « Mettre à jour depuis le modèle ».

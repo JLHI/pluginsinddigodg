@@ -81,6 +81,11 @@ class Assembleur:
         self.couches = lire_json(self.dc, "couches.json")
         self.arbre = lire_json(self.dc, "arbre.json")
         self.conf = lire_json(self.dc, "projet.json")
+        chemin_e = os.path.join(self.dc, "extraction.json")
+        self.alternatives = {}
+        if os.path.exists(chemin_e):
+            with open(chemin_e, encoding="utf-8") as f:
+                self.alternatives = json.load(f).get("sources_alternatives", {})
         chemin_d = os.path.join(self.dc, "derivations.json")
         self.derivations = {}
         if os.path.exists(chemin_d):
@@ -189,6 +194,11 @@ class Assembleur:
                 continue
             else:
                 src, existe = self._chemin_mission(c)
+                for alt in self.alternatives.get(cle, []):   # source à privilégier (ex. table Postgres)
+                    chemin_alt = os.path.normpath(os.path.join(self.racine, alt.split("|")[0]))
+                    if os.path.exists(chemin_alt):
+                        src, existe = chemin_alt + (("|" + alt.split("|", 1)[1]) if "|" in alt else ""), True
+                        break
                 if not existe and cle in self.derivations:
                     derive = self._deriver(self.derivations[cle])
                     if derive:

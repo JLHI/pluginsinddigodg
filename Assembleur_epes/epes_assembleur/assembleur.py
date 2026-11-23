@@ -12,6 +12,7 @@ import shutil
 
 from qgis.PyQt.QtXml import QDomDocument
 from qgis.core import (
+    QgsFeature, QgsVectorFileWriter, QgsWkbTypes,
     Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils,
     QgsFeatureRequest, QgsGeometry, QgsLayerTreeGroup, QgsPrintLayout, QgsProject,
     QgsRasterLayer, QgsReadWriteContext, QgsVectorLayer, QgsVectorLayerJoinInfo,
@@ -80,6 +81,11 @@ class Assembleur:
         self.couches = lire_json(self.dc, "couches.json")
         self.arbre = lire_json(self.dc, "arbre.json")
         self.conf = lire_json(self.dc, "projet.json")
+        chemin_d = os.path.join(self.dc, "derivations.json")
+        self.derivations = {}
+        if os.path.exists(chemin_d):
+            with open(chemin_d, encoding="utf-8") as f:
+                self.derivations = {d["cle"]: d for d in json.load(f).get("derivations", [])}
         self.ids = {}       # cle -> id de la couche créée
         self.objets = {}    # cle -> couche
 
@@ -127,6 +133,44 @@ class Assembleur:
             else:
                 self.r.alertes.append("Modèle de fichier introuvable : %s" % f["modele"])
 
+    def _deriver(self, d):
+        """Crée le fichier dérivé (ex. centroïdes) s'il n'existe pas. Ne modifie jamais la source."""
+        vers = os.path.normpath(os.path.join(self.racine, d["vers"]))
+        if os.path.exists(vers):
+            return vers
+        fich, sep, suite = d["depuis"].partition("|")
+        src_path = os.path.normpath(os.path.join(self.racine, fich))
+        if not os.path.exists(src_path):
+            return None
+        src = QgsVectorLayer(src_path + (sep + suite if sep else ""), "source", "ogr")
+        if not src.isValid():
+            return None
+        if d["type"] != "centroides":
+            self.r.alertes.append("Dérivation inconnue : %s" % d["type"])
+            return None
+        pts = QgsVectorLayer("Point?crs=%s" % src.crs().authid(), "derive", "memory")
+        pts.dataProvider().addAttributes(src.fields())
+        pts.updateFields()
+        feats = []
+        for f in src.getFeatures():
+            if not f.hasGeometry():
+                continue
+            g = QgsFeature(pts.fields())
+            g.setAttributes(f.attributes())
+            g.setGeometry(f.geometry().centroid())
+            feats.append(g)
+        pts.dataProvider().addFeatures(feats)
+        opts = QgsVectorFileWriter.SaveVectorOptions()
+        opts.driverName = "GPKG"
+        opts.layerName = os.path.splitext(os.path.basename(vers))[0]
+        os.makedirs(os.path.dirname(vers), exist_ok=True)
+        res = QgsVectorFileWriter.writeAsVectorFormatV3(pts, vers, self.p.transformContext(), opts)
+        if res[0] != QgsVectorFileWriter.NoError:
+            self.r.alertes.append("Dérivation %s impossible : %s" % (d["vers"], res[1]))
+            return None
+        self.r.info("Couche dérivée créée : %s (%d entités, %s)" % (d["vers"], len(feats), d.get("note", d["type"])))
+        return vers
+
     def _chemin_mission(self, c):
         src = c.get("source_racine")
         if not src:
@@ -145,6 +189,10 @@ class Assembleur:
                 continue
             else:
                 src, existe = self._chemin_mission(c)
+                if not existe and cle in self.derivations:
+                    derive = self._deriver(self.derivations[cle])
+                    if derive:
+                        src, existe = derive, True
                 if not existe:
                     self.r.absentes.append((nom, src.split("|")[0].replace(self.racine, "…"), c["origine"]))
                     continue

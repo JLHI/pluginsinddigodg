@@ -37,8 +37,11 @@ def identifiants_manquants():
         return ["Vérification des identifiants impossible : %s" % e]
 
 
-def nomenclatures_du_modele(couches):
-    return {c["origine"].split(":", 1)[1] for c in couches if c["origine"].startswith("extracteur:")}
+def nomenclatures_du_modele(couches, derivations=None):
+    """Sources de l'extracteur dont le modèle a besoin (directement ou via une couche dérivée)."""
+    res = {c["origine"].split(":", 1)[1] for c in couches if c["origine"].startswith("extracteur:")}
+    res |= {d["nomenclature_extracteur"] for d in (derivations or []) if d.get("nomenclature_extracteur")}
+    return res
 
 
 def fichier_cible(racine, s):

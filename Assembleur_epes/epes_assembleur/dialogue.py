@@ -188,10 +188,12 @@ class DialogueGeneration(QDialog):
             with open(os.path.join(self.cb_modele.currentData(), nom), encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
-            return {} if nom.endswith("projet.json") else []
+            return {} if nom.endswith(("projet.json", "derivations.json", "extraction.json")) else []
 
     def _modele_change(self, *a):
-        self.nomenc_modele = ex.nomenclatures_du_modele(self._lire_modele("couches.json"))
+        deriv = self._lire_modele("derivations.json")
+        deriv = deriv.get("derivations", []) if isinstance(deriv, dict) else []
+        self.nomenc_modele = ex.nomenclatures_du_modele(self._lire_modele("couches.json"), deriv)
         self.lst_sources.clear()
         for s in self.sources:
             it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))

@@ -194,6 +194,9 @@ class DialogueGeneration(QDialog):
         deriv = self._lire_modele("derivations.json")
         deriv = deriv.get("derivations", []) if isinstance(deriv, dict) else []
         self.nomenc_modele = ex.nomenclatures_du_modele(self._lire_modele("couches.json"), deriv)
+        extra = self._lire_modele("extraction.json")
+        if isinstance(extra, dict):
+            self.nomenc_modele |= set(extra.get("a_cocher", []))
         self.lst_sources.clear()
         for s in self.sources:
             it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))

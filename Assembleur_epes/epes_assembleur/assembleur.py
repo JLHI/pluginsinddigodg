@@ -11,7 +11,9 @@ import re
 import shutil
 
 from qgis.PyQt.QtXml import QDomDocument
+from qgis.PyQt.QtCore import QVariant
 from qgis.core import (
+    QgsField,
     QgsFeature, QgsVectorFileWriter, QgsWkbTypes,
     Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils,
     QgsFeatureRequest, QgsGeometry, QgsLayerTreeGroup, QgsPrintLayout, QgsProject,
@@ -130,6 +132,7 @@ class Assembleur:
         self.styles()
         self.appliquer_calculs()
         self.jointures()
+        self.champs_calcules()
         self.construire_arbre()
         self.themes()
         self.variables()
@@ -361,6 +364,21 @@ class Assembleur:
                     info.setJoinFieldNamesSubset(j["champs"])
                 if not lyr.addJoin(info):
                     self.r.alertes.append("Jointure de %s sur %s refusée" % (c["nom"], cible.name()))
+
+    def champs_calcules(self):
+        """Champs virtuels déclarés dans calculs.json (ex. ae, densit_pop pour Habiter).
+        Ajoutés seulement si la donnée ne contient pas déjà le champ ; aucun fichier modifié."""
+        types = {"texte": QVariant.String, "reel": QVariant.Double, "entier": QVariant.Int}
+        for cle, champs in self.cfg_calculs.get("champs_calcules", {}).items():
+            lyr = self.objets.get(cle)
+            if lyr is None:
+                continue
+            for ch in champs:
+                if ch["nom"] in lyr.fields().names():
+                    continue
+                lyr.addExpressionField(self.jetons(ch["expression"]),
+                                       QgsField(ch["nom"], types.get(ch.get("type"), QVariant.String)))
+                self.r.info("Champ calculé « %s » ajouté à %s" % (ch["nom"], lyr.name()))
 
     def construire_arbre(self):
         racine = self.p.layerTreeRoot()

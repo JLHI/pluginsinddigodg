@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.2.0)
+# EPES – Création de projet de mission (prototype 0.2.4)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -7,7 +7,7 @@ Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.2.0.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.2.4.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -27,10 +27,24 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
 5. **Créer le projet** : (1) téléchargement en tâche de fond (annulable), puis (2) création du projet.
    Un rapport `<projet>_rapport_generation.txt` est écrit à côté du projet.
 
+### Relancer les téléchargements ratés
+
+Le bouton **Relancer les téléchargements manquants** télécharge seulement les données cochées encore
+absentes, **sans créer de projet**. La liste signale :
+- « échec au dernier téléchargement » / « rien reçu au dernier téléchargement » (lu dans le journal de
+  l'extracteur) : ces sources sont cochées d'office ;
+- « fichier vide ou illisible » : non coché par défaut ; si on le coche, le plugin demande confirmation,
+  **renomme** l'ancien fichier en `.ancien_<date>` (jamais supprimé) puis le télécharge à nouveau.
+
+Les nouvelles données sont prises en compte à la prochaine création de projet (l'ajout dans un
+projet déjà créé viendra avec la fonction de mise à jour).
+
 ## Ce que fait la génération
 
 - télécharge les données manquantes sur la ZIP + périmètre (extracteur intégré, même règles que
   l'extracteur EPES : identifiants dans les variables globales QGIS pour Atlasanté et DATAtourisme) ;
+- produit les couches dérivées prévues par le modèle (`derivations.json`), par ex. les monuments
+  historiques en points à partir de l'emprise extraite, **sans toucher au fichier extrait** ;
 - crée la couche de travail du consultant (`paysage_travail.gpkg`) **si elle n'existe pas** ;
 - charge chaque couche du modèle dont la donnée existe dans la mission, applique son style
   et ses variantes (« atlas »), recrée les jointures ;
@@ -38,12 +52,25 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
 - renseigne les variables : code mission, nom, client, périmètre, et calcule
   **départements et régions** touchés par la ZIP + périmètre.
 
+## Sources propres au modèle
+
+`modeles/<modèle>/extraction.json` complète l'extracteur EPES sans modifier son code :
+- `a_cocher` : sources cochées d'office ;
+- `sources_supplementaires` : sources ajoutées, au format de `sources.py` (ex. BD Carthage,
+  `sandre.bd_carthage_cours_d_eau` via le service PostgreSQL `referentiels`) ;
+- `tables_supplementaires` : tables PostgreSQL **sans géométrie** (ex. INSEE `insee.uu_uu2020`,
+  `insee.uu_composition_communale`), enregistrées en GeoPackage dans `2-DATA TABLEUR`. Les colonnes
+  attendues par le modèle (jointures, styles) sont contrôlées : un nom qui ne diffère que par la casse,
+  les accents ou la ponctuation est renommé au nom attendu ; sinon le fichier n'est pas écrit et le
+  journal liste les colonnes disponibles ;
+- `sources_alternatives` : fichier à privilégier pour une couche du modèle (ex. les tables INSEE
+  à la place des tableurs `unite_urbaine_2020.xlsx`).
+
 ## Règles de sécurité
 
 - Un projet existant n'est **jamais écrasé** ; une donnée déjà présente n'est **jamais écrasée**
   ni re-téléchargée ; aucune donnée de la mission n'est modifiée ni supprimée.
-- Si un téléchargement a échoué en laissant un fichier incomplet, supprimez ce fichier à la main
-  avant de relancer : le plugin le considère comme présent.
+- Un fichier vide ou illisible n'est remplacé qu'après confirmation, et l'ancien est conservé (renommé).
 - Une donnée absente n'est pas inventée : la couche n'est pas chargée et figure dans le rapport.
 - Le projet courant est fermé sans enregistrement (confirmation demandée s'il a été modifié).
 

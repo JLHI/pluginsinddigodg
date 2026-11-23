@@ -137,6 +137,7 @@ class Assembleur:
         self.themes()
         self.variables()
         self.mises_en_page()
+        self.controle_couverture()
         return self.r
 
     def fichiers_initiaux(self):
@@ -459,6 +460,34 @@ class Assembleur:
         for k in self.conf.get("variables_mission", []):
             if not vars_.get(k):
                 self.r.alertes.append("Variable @%s à renseigner (Projet > Propriétés > Variables)" % k)
+
+    def controle_couverture(self):
+        """Signale si les cartes (calées sur l'AEPE) débordent de la zone téléchargée (ZIP + périmètre)."""
+        import math
+        from qgis.core import QgsLayoutItemMap, QgsRectangle
+        if self.zip_geom.isEmpty():
+            return
+        g = QgsGeometry(self.zip_geom)
+        g.transform(QgsCoordinateTransform(self.zip_crs, QgsCoordinateReferenceSystem("EPSG:2154"), self.p))
+        bbox = g.buffer(self.tampon_km * 1000.0, 64).boundingBox()
+        union = None
+        for lay in self.p.layoutManager().printLayouts():
+            for it in lay.items():
+                if isinstance(it, QgsLayoutItemMap) and it.id() == "ENCART CARTO PRINCIPAL" and not it.atlasDriven():
+                    it.refreshDataDefinedProperty()
+                    e = QgsRectangle(it.extent())
+                    if union is None:
+                        union = e
+                    else:
+                        union.combineExtentWith(e)
+        if union is None or bbox.contains(union):
+            return
+        d = max(bbox.xMinimum() - union.xMinimum(), union.xMaximum() - bbox.xMaximum(),
+                bbox.yMinimum() - union.yMinimum(), union.yMaximum() - bbox.yMaximum(), 0)
+        conseil = math.ceil(self.tampon_km + d / 1000.0)
+        self.r.alertes.append("Les cartes (AEPE + marge, au format du cadre) dépassent la zone téléchargée "
+                              "(ZIP + %s km) de %.1f km : les données seront coupées en bord de carte. "
+                              "Périmètre conseillé : %d km." % (self.tampon_km, d / 1000.0, conseil))
 
     def mises_en_page(self):
         dossier = os.path.join(self.dc, "mises_en_page")

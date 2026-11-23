@@ -1,0 +1,13 @@
+[general]
+name=EPES – Génération de projet
+qgisMinimumVersion=3.28
+description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
+about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
+version=0.1.0
+author=Inddigo – Géomatique
+email=
+category=Plugins
+tags=epes,paysage,eolien,modele,mise en page
+experimental=True
+deprecated=False
+changelog=0.1.0 (23/11/2026) : premier prototype, modèle Paysage éolien – état initial v0.1.

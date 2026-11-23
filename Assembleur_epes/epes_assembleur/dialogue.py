@@ -236,7 +236,7 @@ class DialogueGeneration(QDialog):
             fl = it.flags()
             if present and ex.fichier_douteux(cible):
                 self.douteux.add(s["nomenclature"])
-                it.setText(base + "   (fichier vide ou illisible : cocher pour le relancer)")
+                it.setText(base + "   (fichier incomplet, vide ou illisible : cocher pour le relancer)")
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
                 it.setCheckState(Qt.Unchecked)
             elif present:
@@ -298,6 +298,7 @@ class DialogueGeneration(QDialog):
     def _annuler(self):
         if self.extraction:
             self.log("Annulation demandée…")
+            self.extraction.annule = True
             self.extraction.annuler()
 
     def reject(self):
@@ -339,7 +340,7 @@ class DialogueGeneration(QDialog):
                 selection.append(s)
         if a_remplacer:
             noms = "\n".join("  - %s" % s["nom"] for s in a_remplacer)
-            rep = QMessageBox.question(self, "EPES", "Ces fichiers sont vides ou illisibles :\n%s\n\n"
+            rep = QMessageBox.question(self, "EPES", "Ces fichiers sont incomplets, vides ou illisibles :\n%s\n\n"
                                        "Les mettre de côté (renommés en .ancien_…, non supprimés) "
                                        "et les télécharger à nouveau ?" % noms)
             if rep == QMessageBox.Yes:
@@ -355,7 +356,7 @@ class DialogueGeneration(QDialog):
                 self.log("   = %s" % s["nom"])
         return selection
 
-    def _lancer_extraction(self, zip_l, km, racine, selection, titre):
+    def _lancer_extraction(self, zip_src, km, racine, selection, titre):
         if km < ex.DISTANCE_MIN_KM:
             self._erreur("L'extracteur demande un périmètre d'au moins %s km." % ex.DISTANCE_MIN_KM)
             return False
@@ -367,18 +368,26 @@ class DialogueGeneration(QDialog):
         tables = [s["def"] for s in selection if s["groupe"] == "Tables"]
         sources = [s for s in selection if s["groupe"] != "Tables"]
 
-        def extracteur():
-            if not sources:
-                self._extraction_finie(True)
+        lots = ex.lots(sources)
+        self.delai_reseau = ex.regler_delai_reseau()
+        self.bbox_extraction = ex.emprise_extraction(zip_src, self.zip_prov, km)
+        etat = {"ok": True}
+
+        def extracteur(i=0, ok=True):
+            etat["ok"] = etat["ok"] and ok
+            if i >= len(lots) or (self.extraction is not None and getattr(self.extraction, "annule", False)):
+                self._extraction_finie(etat["ok"])
                 return
-            params = ex.parametres(zip_l.source(), km, racine, sources)
-            self.extraction = ex.Extraction(params, self.log, self._extraction_finie)
+            if len(lots) > 1:
+                self.log("— Lot %d/%d : %s" % (i + 1, len(lots), ", ".join(s["nom"] for s in lots[i])))
+            params = ex.parametres(zip_src, km, racine, lots[i])
+            self.extraction = ex.Extraction(params, self.log, lambda r: extracteur(i + 1, r))
             self.extraction.lancer()
 
         if tables:
             self.relais_tables = ex.Relais()
             self.relais_tables.message.connect(self.log)
-            self.extraction = tb.TelechargementTables(tables, racine, self.relais_tables, extracteur)
+            self.extraction = tb.TelechargementTables(tables, racine, self.relais_tables, lambda: extracteur(0, True))
             self.extraction.lancer()
         else:
             extracteur()
@@ -391,12 +400,13 @@ class DialogueGeneration(QDialog):
         zip_l, km, racine = entree
         self.mode = "telechargement"
         self.journal.clear()
+        zip_src, self.zip_prov = zip_l.source(), zip_l.providerType()
         selection = self._selection(racine)
         if not selection:
             self.log("Rien à télécharger : toutes les données cochées sont présentes.")
             return True
         self.contexte = {"racine": racine}
-        return self._lancer_extraction(zip_l, km, racine, selection, "Relance")
+        return self._lancer_extraction(zip_src, km, racine, selection, "Relance")
 
     def generer(self):
         entree = self._verifier_entree()
@@ -421,10 +431,11 @@ class DialogueGeneration(QDialog):
         self.mode = "creation"
         self.contexte = {"zip_source": zip_l.source(), "zip_nom": zip_l.name(), "zip_prov": zip_l.providerType(),
                          "km": km, "racine": racine, "sortie": sortie, "composants": composants}
+        self.zip_prov = zip_l.providerType()
         self.journal.clear()
         selection = self._selection(racine) if self.ck_extraction.isChecked() else []
         if selection:
-            return self._lancer_extraction(zip_l, km, racine, selection, "1/2")
+            return self._lancer_extraction(self.contexte["zip_source"], km, racine, selection, "1/2")
         if self.ck_extraction.isChecked():
             self.log("1/2 – Données déjà présentes : pas de téléchargement.")
         self._occupe(True)
@@ -435,7 +446,10 @@ class DialogueGeneration(QDialog):
         self.log("Téléchargement %s." % ("terminé" if ok else "interrompu ou en échec (voir messages ci-dessus)"))
         self.extraction = None
         self.bt_annuler.setEnabled(False)
+        if hasattr(self, "delai_reseau"):
+            ex.retablir_delai_reseau(self.delai_reseau)
         racine = self.contexte["racine"]
+        self._controler_exhaustivite(racine)
         manquantes = [s["nom"] for s in getattr(self, "attendues", [])
                       if not os.path.exists(ex.fichier_cible(racine, s))]
         if manquantes:
@@ -448,6 +462,31 @@ class DialogueGeneration(QDialog):
             self._assembler()
         else:
             self._occupe(False)
+
+    def _controler_exhaustivite(self, racine):
+        """Compare le nombre d'entités téléchargées au nombre annoncé par le serveur (WFS Géoplateforme)."""
+        bbox = getattr(self, "bbox_extraction", None)
+        if bbox is None:
+            return
+        lignes = []
+        for s in getattr(self, "attendues", []):
+            cible = ex.fichier_cible(racine, s)
+            if not (ex.est_wfs_geoplateforme(s) and os.path.exists(cible)):
+                continue
+            try:
+                attendu = ex.nombre_attendu_wfs(s, bbox)
+            except Exception as e:
+                self.log("Contrôle de %s impossible : %s" % (s["nom"], e))
+                continue
+            recu = ex.compter(cible)
+            if recu < 0.99 * attendu:
+                self.log("✗ %s INCOMPLET : %d entités reçues sur %d annoncées par le serveur" % (s["nom"], recu, attendu))
+                lignes.append("  ✗ %s — ERREUR : téléchargement incomplet (%d / %d)" % (s["nom"], recu, attendu))
+            else:
+                self.log("✓ %s complet : %d / %d" % (s["nom"], recu, attendu))
+                lignes.append("  ✓ %s : %d entité(s)" % (s["nom"], recu))
+        if lignes:
+            ex.journaliser_controle(racine, lignes)
 
     def _assembler(self):
         c = self.contexte

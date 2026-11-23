@@ -178,3 +178,96 @@ class Extraction:
 
     def annuler(self):
         self.feedback.cancel()
+
+
+# ---------------------------------------------------------------- robustesse
+DELAI_RESEAU_MS = 300000   # 5 min par requête pendant l'extraction (WFS Géoplateforme lents)
+
+
+def est_wfs_geoplateforme(s):
+    src = source_config(s)
+    return src.get("type") == "wfs" and "data.geopf.fr" in src.get("conn", {}).get("base_url", "")
+
+
+def source_config(s):
+    """Définition complète (sources.py ou supplémentaire) d'une entrée de la liste."""
+    for g, d in DEFAULT_CONFIG["groups"].items():
+        if g == s.get("groupe"):
+            for x in d["sources"]:
+                if x.get("nomenclature", x["id"]) == s["nomenclature"]:
+                    return x
+    return {}
+
+
+def lots(sources):
+    """Les WFS de la Géoplateforme (BD TOPO…) passent un par un : en parallèle, le service coupe
+    des pages et les couches arrivent tronquées. Le reste part en un seul lot."""
+    seuls = [s for s in sources if est_wfs_geoplateforme(s)]
+    autres = [s for s in sources if not est_wfs_geoplateforme(s)]
+    return ([autres] if autres else []) + [[s] for s in seuls]
+
+
+def emprise_extraction(zip_couche_source, zip_prov, km):
+    """Même emprise que l'extracteur : rectangle englobant le tampon de la ZIP (L93)."""
+    from qgis.core import QgsGeometry, QgsVectorLayer
+    from .extracteur.epes_data_extractor import make_buffer_lambert
+    z = QgsVectorLayer(zip_couche_source, "zip", zip_prov)
+    geoms = [f.geometry() for f in z.getFeatures() if f.hasGeometry()]
+    if not geoms:
+        return None
+    return make_buffer_lambert(QgsGeometry.unaryUnion(geoms), z.crs(), km * 1000.0).boundingBox()
+
+
+def nombre_attendu_wfs(s, bbox_2154):
+    """Nombre d'entités annoncé par le serveur (RESULTTYPE=hits) sur l'emprise de l'extracteur."""
+    from qgis.core import (QgsBlockingNetworkRequest, QgsCoordinateReferenceSystem,
+                           QgsCoordinateTransform)
+    from qgis.PyQt.QtCore import QUrl
+    from qgis.PyQt.QtNetwork import QNetworkRequest
+    import re
+    import urllib.parse
+    conn = source_config(s).get("conn", {})
+    tr = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:2154"),
+                                QgsCoordinateReferenceSystem("EPSG:4326"), QgsProject.instance())
+    bb = tr.transformBoundingBox(bbox_2154)
+    url = ("%s?SERVICE=WFS&VERSION=2.0.0&REQUEST=GetFeature&TYPENAMES=%s&RESULTTYPE=hits"
+           "&BBOX=%.7f,%.7f,%.7f,%.7f,urn:ogc:def:crs:EPSG::4326"
+           % (conn["base_url"].split("?")[0], urllib.parse.quote(conn["typename"]),
+              bb.yMinimum(), bb.xMinimum(), bb.yMaximum(), bb.xMaximum()))
+    req = QgsBlockingNetworkRequest()
+    if req.get(QNetworkRequest(QUrl(url))) != QgsBlockingNetworkRequest.NoError:
+        raise IOError(req.errorMessage())
+    txt = bytes(req.reply().content()).decode("utf-8", "replace")
+    m = re.search(r'numberMatched="(\d+)"', txt)
+    if not m:
+        raise ValueError("réponse sans numberMatched")
+    return int(m.group(1))
+
+
+def compter(chemin):
+    from qgis.core import QgsVectorLayer
+    lyr = QgsVectorLayer(chemin, "c", "ogr")
+    return lyr.featureCount() if lyr.isValid() else -1
+
+
+def journaliser_controle(racine, lignes):
+    import datetime
+    chemin = os.path.join(racine, "4-DATA VECTEUR", "EpesDataExtractorLogs.log")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    with open(chemin, "a", encoding="utf-8") as f:
+        f.write("=== EpesDataExtractor — %s ===\nContrôle d'exhaustivité (plugin EPES) :\n%s\n\n"
+                % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "\n".join(lignes)))
+
+
+def regler_delai_reseau():
+    """Allonge le délai réseau de QGIS pendant l'extraction ; retourne l'ancienne valeur."""
+    from qgis.core import QgsNetworkAccessManager
+    ancien = QgsNetworkAccessManager.timeout()
+    if ancien < DELAI_RESEAU_MS:
+        QgsNetworkAccessManager.setTimeout(DELAI_RESEAU_MS)
+    return ancien
+
+
+def retablir_delai_reseau(ancien):
+    from qgis.core import QgsNetworkAccessManager
+    QgsNetworkAccessManager.setTimeout(ancien)

@@ -200,6 +200,13 @@ class Assembleur:
                 lyr = QgsRasterLayer(src, nom, prov)
             else:
                 lyr = QgsVectorLayer(src, nom, prov)
+            if not lyr.isValid() and "|layername=" in src and c["type"] != "raster":
+                # le fichier existe mais la couche interne porte un autre nom (ex. nom donné par l'extracteur)
+                base = src.split("|")[0]
+                autre = QgsVectorLayer(base, nom, prov)
+                if autre.isValid():
+                    lyr = autre
+                    self.r.alertes.append("%s : couche interne attendue absente, première couche du fichier utilisée" % nom)
             if not lyr.isValid():
                 self.r.invalides.append((nom, src.split("|")[0]))
                 continue

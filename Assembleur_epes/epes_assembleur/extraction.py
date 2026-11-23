@@ -41,7 +41,7 @@ def parametres(zip_source, km, racine, selection):
     # garde-fou : une donnée déjà présente n'est jamais confiée à l'extracteur (il écraserait le fichier)
     selection = [s for s in selection if not os.path.exists(fichier_cible(racine, s))]
     p = {"INPUT_POLYGON": zip_source, "BUFFER_DISTANCE": km, "OUTPUT_FOLDER": racine,
-         "VERBOSE_LOGS": False, "WRITE_LOGS": True}
+         "VERBOSE_LOGS": True, "WRITE_LOGS": True}   # détail complet : on voit pourquoi une source est « ignorée »
     for g, pg, pl in GROUPES:
         idx = sorted(s["index"] for s in selection if s["groupe"] == g)
         p[pg] = bool(idx)

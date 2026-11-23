@@ -43,6 +43,8 @@ class DialogueGeneration(QDialog):
         self._construire()
         self._charger_modeles()
         self._zip_change()
+        for m in ex.identifiants_manquants():
+            self.log("Info extracteur : " + m)
 
     # ------------------------------------------------------------- interface
     def _construire(self):

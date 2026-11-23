@@ -28,6 +28,15 @@ def sources_disponibles():
     return res
 
 
+def identifiants_manquants():
+    """Mêmes contrôles que le plugin PluginsInddigoDG au démarrage (variables globales QGIS)."""
+    from .extracteur.connectors import check_required_credentials
+    try:
+        return check_required_credentials()
+    except Exception as e:
+        return ["Vérification des identifiants impossible : %s" % e]
+
+
 def nomenclatures_du_modele(couches):
     return {c["origine"].split(":", 1)[1] for c in couches if c["origine"].startswith("extracteur:")}
 

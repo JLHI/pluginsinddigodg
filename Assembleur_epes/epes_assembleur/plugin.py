@@ -20,16 +20,28 @@ class EpesAssembleur:
         a.triggered.connect(self.ouvrir)
         self.iface.addToolBarIcon(a)
         self.iface.addPluginToMenu(MENU, a)
+        c = QAction("Mettre à jour les calculs (relief, points haut et bas)", self.iface.mainWindow())
+        c.triggered.connect(self.mettre_a_jour)
+        self.iface.addPluginToMenu(MENU, c)
         b = QAction("Aide (LISEZ-MOI)", self.iface.mainWindow())
         b.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.join(ICI, "LISEZ-MOI.md"))))
         self.iface.addPluginToMenu(MENU, b)
-        self.actions = [a, b]
+        self.actions = [a, c, b]
 
     def unload(self):
         for a in self.actions:
             self.iface.removePluginMenu(MENU, a)
             self.iface.removeToolBarIcon(a)
         self.actions = []
+
+    def mettre_a_jour(self):
+        from qgis.PyQt.QtWidgets import QMessageBox
+        from .mise_a_jour import mettre_a_jour_calculs
+        try:
+            ok, msgs = mettre_a_jour_calculs()
+        except Exception as e:
+            ok, msgs = False, ["Erreur : %s" % e]
+        (QMessageBox.information if ok else QMessageBox.warning)(self.iface.mainWindow(), "EPES", "\n".join(msgs))
 
     def ouvrir(self):
         from .dialogue import DialogueGeneration

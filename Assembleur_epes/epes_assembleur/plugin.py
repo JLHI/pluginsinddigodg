@@ -16,7 +16,7 @@ class EpesAssembleur:
         self.dlg = None
 
     def initGui(self):  # noqa: N802
-        a = QAction(QIcon(os.path.join(ICI, "icon.svg")), "Générer un projet de mission…", self.iface.mainWindow())
+        a = QAction(QIcon(os.path.join(ICI, "icon.svg")), "Créer un projet de mission…", self.iface.mainWindow())
         a.triggered.connect(self.ouvrir)
         self.iface.addToolBarIcon(a)
         self.iface.addPluginToMenu(MENU, a)

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Fenêtre « Générer un projet de mission EPES »."""
+"""Fenêtre « Générer un projet de mission EPES » : téléchargement des données puis génération."""
 import json
 import os
 import re
@@ -7,8 +7,8 @@ import re
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QPushButton, QToolButton,
-    QVBoxLayout,
+    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+    QProgressBar, QPushButton, QToolButton, QVBoxLayout,
 )
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsMapLayerProxyModel, QgsProject,
@@ -17,18 +17,11 @@ from qgis.core import (
 from qgis.gui import QgsFileWidget, QgsMapLayerComboBox
 
 from .assembleur import Assembleur
+from . import extraction as ex
 
 ICI = os.path.dirname(__file__)
 DOSSIER_MODELES = os.path.join(ICI, "modeles")
 CLE_REGLAGES = "epes_assembleur/"
-NOM_ALGO_EXTRACTEUR = "autodataprep"
-
-
-def trouver_extracteur():
-    for alg in QgsApplication.processingRegistry().algorithms():
-        if alg.name() == NOM_ALGO_EXTRACTEUR:
-            return alg.id()
-    return None
 
 
 def lire_distance(txt):
@@ -41,10 +34,12 @@ class DialogueGeneration(QDialog):
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
-        self.setWindowTitle("EPES – Générer un projet de mission")
-        self.setMinimumWidth(640)
+        self.setWindowTitle("EPES – Créer un projet de mission")
+        self.setMinimumWidth(680)
         self.reglages = QSettings()
-        self.id_extracteur = trouver_extracteur()
+        self.extraction = None
+        self.en_cours = False
+        self.sources = ex.sources_disponibles()
         self._construire()
         self._charger_modeles()
         self._zip_change()
@@ -68,6 +63,7 @@ class DialogueGeneration(QDialog):
         f2 = QFormLayout(g2)
         h = QHBoxLayout()
         self.cb_modele = QComboBox()
+        self.cb_modele.currentIndexChanged.connect(self._modele_change)
         self.bt_modele = QToolButton()
         self.bt_modele.setText("…")
         self.bt_modele.setToolTip("Utiliser un autre dossier de composants")
@@ -78,6 +74,7 @@ class DialogueGeneration(QDialog):
         self.fw_racine = QgsFileWidget()
         self.fw_racine.setStorageMode(QgsFileWidget.GetDirectory)
         self.fw_racine.fileChanged.connect(self._proposer_sortie)
+        self.fw_racine.fileChanged.connect(self._marquer_presentes)
         f2.addRow("Dossier de la mission :", self.fw_racine)
         self.le_code = QLineEdit()
         self.le_code.setPlaceholderText("ex. 10014563")
@@ -93,38 +90,67 @@ class DialogueGeneration(QDialog):
         f2.addRow("Projet à créer :", self.fw_sortie)
         lay.addWidget(g2)
 
-        self.ck_extraction = QCheckBox("Lancer d'abord l'extraction des données (extracteur EPES)")
-        if self.id_extracteur:
-            self.ck_extraction.setToolTip("Ouvre l'extracteur pré-rempli avec la ZIP, le périmètre et le dossier de la mission.")
-        else:
-            self.ck_extraction.setEnabled(False)
-            self.ck_extraction.setToolTip("Extracteur EPES non trouvé dans la boîte à outils de traitements.")
-        lay.addWidget(self.ck_extraction)
+        g3 = QGroupBox("Données")
+        v3 = QVBoxLayout(g3)
+        self.ck_extraction = QCheckBox("Télécharger les données sur la ZIP + périmètre (extracteur EPES intégré)")
+        self.ck_extraction.setChecked(True)
+        self.ck_extraction.toggled.connect(self.lst_sources_actif)
+        v3.addWidget(self.ck_extraction)
+        regle = QLabel("Les données déjà présentes dans le dossier de mission ne sont jamais écrasées : "
+                       "elles sont conservées telles quelles et ne sont pas re-téléchargées.")
+        regle.setWordWrap(True)
+        regle.setStyleSheet("color: #555;")
+        v3.addWidget(regle)
+        self.lst_sources = QListWidget()
+        self.lst_sources.setMinimumHeight(150)
+        v3.addWidget(self.lst_sources)
+        h3 = QHBoxLayout()
+        for txt, mode in (("Données du modèle", "modele"), ("Tout cocher", "tout"), ("Tout décocher", "rien")):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, m=mode: self._cocher(m))
+            h3.addWidget(b)
+        h3.addStretch(1)
+        v3.addLayout(h3)
+        lay.addWidget(g3)
 
         note = QLabel("Le projet courant sera fermé (il n'est pas enregistré automatiquement). "
-                      "Un projet existant n'est jamais écrasé ; aucune donnée n'est modifiée.")
+                      "Un projet existant n'est jamais écrasé.")
         note.setWordWrap(True)
         note.setStyleSheet("color: #555;")
         lay.addWidget(note)
 
+        self.barre = QProgressBar()
+        self.barre.setRange(0, 1)
+        self.barre.setValue(0)
+        self.barre.setTextVisible(False)
+        lay.addWidget(self.barre)
         self.journal = QPlainTextEdit()
         self.journal.setReadOnly(True)
-        self.journal.setMinimumHeight(160)
+        self.journal.setMinimumHeight(150)
         lay.addWidget(self.journal)
 
         bb = QDialogButtonBox(QDialogButtonBox.Close)
-        self.bt_go = QPushButton("Générer le projet")
+        self.bt_annuler = QPushButton("Annuler le téléchargement")
+        self.bt_annuler.setEnabled(False)
+        self.bt_annuler.clicked.connect(self._annuler)
+        bb.addButton(self.bt_annuler, QDialogButtonBox.ActionRole)
+        self.bt_go = QPushButton("Créer le projet")
         self.bt_go.setDefault(True)
         bb.addButton(self.bt_go, QDialogButtonBox.AcceptRole)
         self.bt_go.clicked.connect(self.generer)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
 
+    def lst_sources_actif(self, on):
+        self.lst_sources.setEnabled(on)
+
     def log(self, m):
         self.journal.appendPlainText(m)
         QgsApplication.processEvents()
 
+    # ----------------------------------------------------------- modèles
     def _charger_modeles(self):
+        self.cb_modele.blockSignals(True)
         self.cb_modele.clear()
         if os.path.isdir(DOSSIER_MODELES):
             for d in sorted(os.listdir(DOSSIER_MODELES)):
@@ -134,6 +160,8 @@ class DialogueGeneration(QDialog):
         autre = self.reglages.value(CLE_REGLAGES + "autre_modele", "")
         if autre and os.path.exists(os.path.join(autre, "couches.json")):
             self.cb_modele.addItem(self._libelle(autre, os.path.basename(autre)) + " (dossier externe)", autre)
+        self.cb_modele.blockSignals(False)
+        self._modele_change()
 
     @staticmethod
     def _libelle(chemin, defaut):
@@ -153,19 +181,49 @@ class DialogueGeneration(QDialog):
         elif d:
             QMessageBox.warning(self, "EPES", "Ce dossier ne contient pas de composants (couches.json absent).")
 
-    def _conf_modele(self):
+    def _lire_modele(self, nom):
         try:
-            with open(os.path.join(self.cb_modele.currentData(), "projet.json"), encoding="utf-8") as f:
+            with open(os.path.join(self.cb_modele.currentData(), nom), encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
-            return {}
+            return {} if nom.endswith("projet.json") else []
 
+    def _modele_change(self, *a):
+        self.nomenc_modele = ex.nomenclatures_du_modele(self._lire_modele("couches.json"))
+        self.lst_sources.clear()
+        for s in self.sources:
+            it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))
+            it.setData(Qt.UserRole, s)
+            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+            it.setCheckState(Qt.Checked if s["nomenclature"] in self.nomenc_modele else Qt.Unchecked)
+            self.lst_sources.addItem(it)
+        self._marquer_presentes()
+        self._proposer_sortie()
+
+    def _cocher(self, mode):
+        for i in range(self.lst_sources.count()):
+            it = self.lst_sources.item(i)
+            s = it.data(Qt.UserRole)
+            on = mode == "tout" or (mode == "modele" and s["nomenclature"] in self.nomenc_modele)
+            it.setCheckState(Qt.Checked if on else Qt.Unchecked)
+
+    def _marquer_presentes(self, *a):
+        racine = self.fw_racine.filePath()
+        for i in range(self.lst_sources.count()):
+            it = self.lst_sources.item(i)
+            s = it.data(Qt.UserRole)
+            present = bool(racine) and os.path.exists(ex.fichier_cible(racine, s))
+            base = "%s – %s" % (s["groupe"], s["nom"])
+            it.setText(base + ("   (déjà présente, conservée)" if present else ""))
+            fl = it.flags()
+            it.setFlags((fl & ~Qt.ItemIsUserCheckable) if present else (fl | Qt.ItemIsUserCheckable))
+
+    # ------------------------------------------------------- propositions
     def _zip_change(self, *a):
         lyr = self.cb_zip.currentLayer()
         if lyr is None:
             return
-        chemin = lyr.source().split("|")[0]
-        d = os.path.dirname(chemin)
+        d = os.path.dirname(lyr.source().split("|")[0])
         for _ in range(6):  # remonter jusqu'au dossier qui contient « 4-DATA VECTEUR »
             if os.path.isdir(os.path.join(d, "4-DATA VECTEUR")):
                 self.fw_racine.setFilePath(d)
@@ -182,15 +240,38 @@ class DialogueGeneration(QDialog):
         racine = self.fw_racine.filePath()
         if not racine:
             return
-        conf = self._conf_modele()
+        conf = self._lire_modele("projet.json") or {}
         code = self.le_code.text().strip() or "100xxxxx"
         nom = conf.get("nom_projet", "_{code_mission}_projet.qgz").replace("{code_mission}", code)
         self.fw_sortie.setFilePath(os.path.join(racine, conf.get("dossier_projet", ""), nom))
 
-    # ------------------------------------------------------------ génération
+    # ------------------------------------------------------------ déroulé
     def _erreur(self, m):
         QMessageBox.warning(self, "EPES", m)
         return False
+
+    def _occupe(self, oui, telechargement=False):
+        self.en_cours = oui
+        for w in (self.bt_go, self.cb_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
+                  self.lst_sources, self.ck_extraction):
+            w.setEnabled(not oui)
+        self.bt_annuler.setEnabled(oui and telechargement)
+        self.barre.setRange(0, 0 if oui else 1)
+        if oui:
+            self.setCursor(Qt.BusyCursor)
+        else:
+            self.unsetCursor()
+
+    def _annuler(self):
+        if self.extraction:
+            self.log("Annulation demandée…")
+            self.extraction.annuler()
+
+    def reject(self):
+        if self.en_cours:
+            QMessageBox.information(self, "EPES", "Traitement en cours : annulez le téléchargement ou attendez la fin.")
+            return
+        super().reject()
 
     def generer(self):
         zip_l = self.cb_zip.currentLayer()
@@ -214,58 +295,89 @@ class DialogueGeneration(QDialog):
             sortie += ".qgz"
         if os.path.exists(sortie):
             return self._erreur("Le projet existe déjà :\n%s\n\nIl n'est jamais écrasé. Choisissez un autre nom." % sortie)
-        self.reglages.setValue(CLE_REGLAGES + "distance", self.le_distance.text())
-
-        # copie de la ZIP : le projet courant va être fermé
-        zip_source = zip_l.source()
-        zip_copie = QgsVectorLayer(zip_l.source(), zip_l.name(), zip_l.providerType())
-        if not zip_copie.isValid():
-            return self._erreur("La source de la ZIP n'est pas lisible.")
-
-        if self.ck_extraction.isChecked() and self.id_extracteur:
-            self.log("Ouverture de l'extracteur (ZIP, %s km, dossier de la mission)…" % km)
-            import processing
-            processing.execAlgorithmDialog(self.id_extracteur, {
-                "INPUT_POLYGON": zip_l.source(), "BUFFER_DISTANCE": km, "OUTPUT_FOLDER": racine})
-            self.log("Extracteur fermé.")
-
-        prj = QgsProject.instance()
-        if prj.isDirty():
+        if QgsProject.instance().isDirty():
             rep = QMessageBox.question(self, "EPES", "Le projet courant a des modifications non enregistrées.\n"
-                                       "Le fermer sans enregistrer et générer le projet de mission ?")
+                                       "Il sera fermé sans enregistrement à la fin du traitement. Continuer ?")
             if rep != QMessageBox.Yes:
                 return False
+        self.reglages.setValue(CLE_REGLAGES + "distance", self.le_distance.text())
+        self.contexte = {"zip_source": zip_l.source(), "zip_nom": zip_l.name(), "zip_prov": zip_l.providerType(),
+                         "km": km, "racine": racine, "sortie": sortie, "composants": composants}
+        self.journal.clear()
 
-        self.bt_go.setEnabled(False)
-        self.setCursor(Qt.WaitCursor)
+        selection, conservees = [], []
+        if self.ck_extraction.isChecked():
+            for i in range(self.lst_sources.count()):
+                it = self.lst_sources.item(i)
+                s = it.data(Qt.UserRole)
+                if os.path.exists(ex.fichier_cible(racine, s)):   # règle : jamais d'écrasement
+                    if s["nomenclature"] in self.nomenc_modele or it.checkState() == Qt.Checked:
+                        conservees.append(s)
+                    continue
+                if it.checkState() == Qt.Checked:
+                    selection.append(s)
+        if conservees:
+            self.log("Données déjà présentes, conservées sans re-téléchargement : %d" % len(conservees))
+            for s in conservees:
+                self.log("   = %s" % s["nom"])
+        if self.ck_extraction.isChecked() and selection:
+            if km < ex.DISTANCE_MIN_KM:
+                return self._erreur("L'extracteur demande un périmètre d'au moins %s km." % ex.DISTANCE_MIN_KM)
+            self.log("1/2 – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (len(selection), km))
+            for s in selection:
+                self.log("   · %s" % s["nom"])
+            self._occupe(True, telechargement=True)
+            params = ex.parametres(zip_l.source(), km, racine, selection)
+            self.extraction = ex.Extraction(params, self.log, self._extraction_finie)
+            self.extraction.lancer()
+        else:
+            if self.ck_extraction.isChecked():
+                self.log("1/2 – Données déjà présentes : pas de téléchargement.")
+            self._occupe(True)
+            self._assembler()
+        return True
+
+    def _extraction_finie(self, ok):
+        self.log("Téléchargement %s." % ("terminé" if ok else "interrompu ou en échec (voir messages ci-dessus)"))
+        self.extraction = None
+        self.bt_annuler.setEnabled(False)
+        self._marquer_presentes()
+        self._assembler()
+
+    def _assembler(self):
+        c = self.contexte
+        prj = QgsProject.instance()
         try:
+            zip_copie = QgsVectorLayer(c["zip_source"], c["zip_nom"], c["zip_prov"])
+            if not zip_copie.isValid():
+                raise RuntimeError("La source de la ZIP n'est pas lisible.")
+            self.log("2/2 – Création du projet à partir de : %s" % self.cb_modele.currentText())
             prj.clear()
             prj.setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
-            os.makedirs(os.path.dirname(sortie), exist_ok=True)
-            prj.setFileName(sortie)
+            os.makedirs(os.path.dirname(c["sortie"]), exist_ok=True)
+            prj.setFileName(c["sortie"])
             valeurs = {"code_mission": self.le_code.text().strip(),
                        "nom_projet_epes": self.le_nom.text().strip(),
                        "nom_client": self.le_client.text().strip()}
-            self.log("Génération à partir de : %s" % self.cb_modele.currentText())
-            rapport = Assembleur(prj, composants, racine, zip_copie, km, valeurs, journal=self.log).executer()
+            rapport = Assembleur(prj, c["composants"], c["racine"], zip_copie, c["km"], valeurs,
+                                 journal=self.log).executer()
             ok = prj.write()
-            chemin_rapport = os.path.join(os.path.dirname(sortie), "_rapport_generation_EPES.txt")
+            chemin_rapport = os.path.splitext(c["sortie"])[0] + "_rapport_generation.txt"
             with open(chemin_rapport, "w", encoding="utf-8") as f:
                 f.write("Projet : %s\nModèle : %s\nZIP : %s\nPérimètre : %s km\n\n"
-                        % (sortie, self.cb_modele.currentText(), zip_source, km))
+                        % (c["sortie"], self.cb_modele.currentText(), c["zip_source"], c["km"]))
                 f.write(rapport.texte())
-            self.journal.setPlainText(rapport.texte())
-            self.log("\nProjet %s : %s" % ("enregistré" if ok else "NON ENREGISTRÉ", sortie))
+            self.log("")
+            self.log(rapport.texte())
+            self.log("\nProjet %s : %s" % ("enregistré" if ok else "NON ENREGISTRÉ", c["sortie"]))
             self.log("Rapport : %s" % chemin_rapport)
             if self.iface:
-                zl = prj.mapLayersByName(zip_copie.name())
+                zl = [l for l in prj.mapLayers().values() if l.source() == c["zip_source"]]
                 if zl:
-                    self.iface.mapCanvas().setExtent(zl[0].extent().buffered(km * 1000.0))
+                    self.iface.mapCanvas().setExtent(zl[0].extent().buffered(c["km"] * 1000.0))
                     self.iface.mapCanvas().refresh()
-        except Exception as e:  # le journal garde la trace, le projet n'est pas enregistré
+        except Exception as e:
             self.log("ERREUR : %s" % e)
-            QMessageBox.critical(self, "EPES", "Erreur pendant la génération :\n%s" % e)
+            QMessageBox.critical(self, "EPES", "Erreur pendant la création du projet :\n%s" % e)
         finally:
-            self.unsetCursor()
-            self.bt_go.setEnabled(True)
-        return True
+            self._occupe(False)

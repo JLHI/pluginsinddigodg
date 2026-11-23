@@ -41,7 +41,14 @@ class Rapport:
         out.append("Couches chargées : %d" % len(self.chargees))
         if self.absentes:
             out += ["", "Couches NON chargées (donnée absente) : %d" % len(self.absentes)]
-            out += ["  - %s : %s" % a for a in self.absentes]
+            libelles = {"extracteur": "À extraire (extracteur EPES)", "consultant": "Saisie du consultant",
+                        "windpro": "Export WindPRO", "manuel": "Donnée à fournir ou à calculer (hors extracteur)"}
+            par_origine = {}
+            for nom, det, ori in self.absentes:
+                par_origine.setdefault(ori.split(":")[0], []).append((nom, det))
+            for ori, lst in sorted(par_origine.items()):
+                out.append("  %s :" % libelles.get(ori, ori))
+                out += ["    - %s : %s" % x for x in lst]
         if self.invalides:
             out += ["", "Couches NON chargées (source invalide) : %d" % len(self.invalides)]
             out += ["  - %s : %s" % a for a in self.invalides]
@@ -134,12 +141,12 @@ class Assembleur:
             if c["origine"].startswith("entrée"):
                 src, prov, existe = self.zip_src, self.zip_prov, True
             elif c.get("hors_mission"):
-                self.r.absentes.append((nom, "source hors du dossier de mission (à intégrer)"))
+                self.r.absentes.append((nom, "source hors du dossier de mission (à intégrer)", c["origine"]))
                 continue
             else:
                 src, existe = self._chemin_mission(c)
                 if not existe:
-                    self.r.absentes.append((nom, src.split("|")[0].replace(self.racine, "…")))
+                    self.r.absentes.append((nom, src.split("|")[0].replace(self.racine, "…"), c["origine"]))
                     continue
             if c["type"] == "raster":
                 lyr = QgsRasterLayer(src, nom, prov)

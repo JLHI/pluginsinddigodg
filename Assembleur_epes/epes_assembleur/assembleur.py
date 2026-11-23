@@ -1,0 +1,305 @@
+# -*- coding: utf-8 -*-
+"""
+Assemblage d'un projet QGIS de mission à partir des composants d'un modèle EPES.
+
+Indépendant de l'interface : utilisable depuis le plugin ou la console Python.
+Ne modifie jamais les données ni les composants ; ne supprime rien dans la mission.
+"""
+import json
+import os
+import re
+import shutil
+
+from qgis.PyQt.QtXml import QDomDocument
+from qgis.core import (
+    Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils,
+    QgsFeatureRequest, QgsGeometry, QgsLayerTreeGroup, QgsPrintLayout, QgsProject,
+    QgsRasterLayer, QgsReadWriteContext, QgsVectorLayer, QgsVectorLayerJoinInfo,
+)
+
+RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
+FOURNISSEURS_RASTER_WEB = ("wms", "xyz", "arcgismapserver", "wcs")
+
+
+def lire_json(dossier, nom):
+    with open(os.path.join(dossier, nom), encoding="utf-8") as f:
+        return json.load(f)
+
+
+class Rapport:
+    def __init__(self, journal=None):
+        self.lignes = []
+        self.chargees, self.absentes, self.invalides, self.alertes = [], [], [], []
+        self.journal = journal or (lambda m: None)
+
+    def info(self, m):
+        self.lignes.append(m)
+        self.journal(m)
+
+    def texte(self):
+        out = ["Rapport de génération EPES", "=" * 26, ""] + self.lignes + [""]
+        out.append("Couches chargées : %d" % len(self.chargees))
+        if self.absentes:
+            out += ["", "Couches NON chargées (donnée absente) : %d" % len(self.absentes)]
+            out += ["  - %s : %s" % a for a in self.absentes]
+        if self.invalides:
+            out += ["", "Couches NON chargées (source invalide) : %d" % len(self.invalides)]
+            out += ["  - %s : %s" % a for a in self.invalides]
+        if self.alertes:
+            out += ["", "Points à vérifier :"] + ["  - " + a for a in self.alertes]
+        return "\n".join(out)
+
+
+class Assembleur:
+    """
+    dossier_composants : dossier produit par epes_decoupe.py
+    racine             : racine de la mission (dossier qui contient 4-DATA VECTEUR, 7-PROJETS WINDPRO…)
+    zip_couche         : couche polygone de la ZIP (entrée de l'outil)
+    tampon_km          : périmètre autour de la ZIP, saisi librement
+    """
+
+    def __init__(self, projet, dossier_composants, racine, zip_couche, tampon_km,
+                 valeurs_mission=None, journal=None):
+        self.p = projet
+        self.dc = dossier_composants
+        self.racine = racine
+        self.zip_src = zip_couche.source()
+        self.zip_prov = zip_couche.providerType()
+        self.zip_crs = zip_couche.crs()
+        self.zip_geom = self._union(zip_couche)
+        self.tampon_km = tampon_km
+        self.valeurs = valeurs_mission or {}
+        self.r = Rapport(journal)
+        self.couches = lire_json(self.dc, "couches.json")
+        self.arbre = lire_json(self.dc, "arbre.json")
+        self.conf = lire_json(self.dc, "projet.json")
+        self.ids = {}       # cle -> id de la couche créée
+        self.objets = {}    # cle -> couche
+
+    # ------------------------------------------------------------------ outils
+    @staticmethod
+    def _union(couche):
+        geoms = [f.geometry() for f in couche.getFeatures() if f.hasGeometry()]
+        return QgsGeometry.unaryUnion(geoms) if geoms else QgsGeometry()
+
+    def jetons(self, texte):
+        # une couche absente reçoit un identifiant inexistant : QGIS ignore la référence
+        return RX_JETON.sub(lambda m: self.ids.get(m.group(1), "absente_" + m.group(1)), texte)
+
+    def doc(self, chemin):
+        with open(chemin, encoding="utf-8") as f:
+            t = self.jetons(f.read())
+        d = QDomDocument()
+        ok = d.setContent(t)
+        if isinstance(ok, tuple):
+            ok = ok[0]
+        return d if ok else None
+
+    # ------------------------------------------------------------ étapes
+    def executer(self):
+        self.fichiers_initiaux()
+        self.creer_couches()
+        self.styles()
+        self.jointures()
+        self.construire_arbre()
+        self.themes()
+        self.variables()
+        self.mises_en_page()
+        return self.r
+
+    def fichiers_initiaux(self):
+        for f in self.conf.get("fichiers_initiaux", []):
+            src = os.path.join(self.dc, f["modele"])
+            dst = os.path.join(self.racine, f["cible"])
+            if os.path.exists(dst):
+                self.r.info("Fichier de travail déjà présent, conservé : %s" % f["cible"])
+            elif os.path.exists(src):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(src, dst)
+                self.r.info("Fichier de travail créé : %s" % f["cible"])
+            else:
+                self.r.alertes.append("Modèle de fichier introuvable : %s" % f["modele"])
+
+    def _chemin_mission(self, c):
+        src = c.get("source_racine")
+        if not src:
+            return c["source_modele"], True
+        fich, sep, suite = src.partition("|")
+        chemin = os.path.normpath(os.path.join(self.racine, fich))
+        return chemin + (sep + suite if sep else ""), os.path.exists(chemin)
+
+    def creer_couches(self):
+        for c in self.couches:
+            cle, nom, prov = c["cle"], c["nom"], c["fournisseur"]
+            if c["origine"].startswith("entrée"):
+                src, prov, existe = self.zip_src, self.zip_prov, True
+            elif c.get("hors_mission"):
+                self.r.absentes.append((nom, "source hors du dossier de mission (à intégrer)"))
+                continue
+            else:
+                src, existe = self._chemin_mission(c)
+                if not existe:
+                    self.r.absentes.append((nom, src.split("|")[0].replace(self.racine, "…")))
+                    continue
+            if c["type"] == "raster":
+                lyr = QgsRasterLayer(src, nom, prov)
+            else:
+                lyr = QgsVectorLayer(src, nom, prov)
+            if not lyr.isValid():
+                self.r.invalides.append((nom, src.split("|")[0]))
+                continue
+            self.p.addMapLayer(lyr, False)
+            self.ids[cle] = lyr.id()
+            self.objets[cle] = lyr
+            self.r.chargees.append(nom)
+        self.r.info("Couches chargées : %d / %d" % (len(self.objets), len(self.couches)))
+
+    def _importer(self, lyr, fichier):
+        d = self.doc(os.path.join(self.dc, fichier))
+        if d is None:
+            return False, "XML illisible"
+        res = lyr.importNamedStyle(d)
+        return (res[0], res[1]) if isinstance(res, tuple) else (bool(res), "")
+
+    def styles(self):
+        for c in self.couches:
+            lyr = self.objets.get(c["cle"])
+            if lyr is None:
+                continue
+            sm = lyr.styleManager()
+            for nom_var, fich in c.get("variantes", {}).items():
+                ok, err = self._importer(lyr, fich)
+                if ok:
+                    sm.addStyleFromLayer(nom_var)
+                else:
+                    self.r.alertes.append("Variante « %s » de %s : %s" % (nom_var, c["nom"], err))
+            ok, err = self._importer(lyr, c["style"])
+            if not ok:
+                self.r.alertes.append("Style de %s : %s" % (c["nom"], err))
+            courant = sm.currentStyle()
+            voulu = c.get("style_courant") or courant
+            if courant != voulu and voulu not in sm.styles():
+                sm.renameStyle(courant, voulu)
+            lyr.setName(c["nom"])
+            lyr.setCustomProperty("epes_cle", c["cle"])
+            lyr.triggerRepaint()
+
+    def jointures(self):
+        for c in self.couches:
+            lyr = self.objets.get(c["cle"])
+            if lyr is None or not c.get("jointures"):
+                continue
+            for j in c["jointures"]:
+                cible = self.objets.get(j["joinLayerId"])
+                if cible is None:
+                    self.r.alertes.append("Jointure de %s non créée : couche jointe absente" % c["nom"])
+                    continue
+                info = QgsVectorLayerJoinInfo()
+                info.setJoinLayer(cible)
+                info.setJoinFieldName(j["joinFieldName"])
+                info.setTargetFieldName(j["targetFieldName"])
+                info.setUsingMemoryCache(j.get("memoryCache") == "1")
+                if j.get("hasCustomPrefix") == "1":
+                    info.setPrefix(j.get("customPrefix", ""))
+                if j.get("champs") is not None:
+                    info.setJoinFieldNamesSubset(j["champs"])
+                if not lyr.addJoin(info):
+                    self.r.alertes.append("Jointure de %s sur %s refusée" % (c["nom"], cible.name()))
+
+    def construire_arbre(self):
+        racine = self.p.layerTreeRoot()
+
+        def ajouter(groupe, noeuds):
+            for n in noeuds:
+                if n["type"] == "groupe":
+                    g = groupe.addGroup(n["nom"])
+                    ajouter(g, n["enfants"])
+                    g.setItemVisibilityChecked(n["coche"])
+                    g.setExpanded(n["deplie"])
+                else:
+                    lyr = self.objets.get(n["cle"])
+                    if lyr is None:
+                        continue
+                    noeud = groupe.addLayer(lyr)
+                    noeud.setItemVisibilityChecked(n["coche"])
+                    noeud.setExpanded(n["deplie"])
+
+        ajouter(racine, self.arbre)
+        # les groupes vides (toutes les données absentes) sont retirés
+        def nettoyer(g):
+            for e in list(g.children()):
+                if isinstance(e, QgsLayerTreeGroup):
+                    nettoyer(e)
+                    if not e.children():
+                        g.removeChildNode(e)
+        nettoyer(racine)
+
+    def themes(self):
+        chemin = os.path.join(self.dc, "themes.xml")
+        if not os.path.exists(chemin):
+            return
+        d = self.doc(chemin)
+        self.p.mapThemeCollection().readXml(d)
+        self.r.info("Thèmes créés : %d" % len(self.p.mapThemeCollection().mapThemes()))
+
+    def _departements(self):
+        """Départements et régions touchés par la ZIP (si la couche départements est chargée)."""
+        dep = self.objets.get("ign_departement")
+        if dep is None or self.zip_geom.isEmpty():
+            return None, None
+        g = QgsGeometry(self.zip_geom)
+        l93 = QgsCoordinateReferenceSystem("EPSG:2154")
+        g.transform(QgsCoordinateTransform(self.zip_crs, l93, self.p))
+        g = g.buffer(self.tampon_km * 1000.0, 24)          # ZIP + périmètre
+        g.transform(QgsCoordinateTransform(l93, dep.crs(), self.p))
+        champs = dep.fields().names()
+        cd = next((x for x in ("insee_dep", "INSEE_DEP", "code_insee") if x in champs), None)
+        cr = next((x for x in ("insee_reg", "INSEE_REG") if x in champs), None)
+        if not cd:
+            return None, None
+        deps, regs = set(), set()
+        for f in dep.getFeatures(QgsFeatureRequest().setFilterRect(g.boundingBox())):
+            if f.geometry().intersects(g):
+                deps.add(str(f[cd]))
+                if cr:
+                    regs.add(str(f[cr]))
+        return ",".join(sorted(deps)), (",".join(sorted(regs)) if regs else None)
+
+    def variables(self):
+        vars_ = dict(self.conf.get("variables", {}))
+        vars_.update({k: v for k, v in self.valeurs.items() if v})
+        deps, regs = self._departements()
+        if deps:
+            vars_["departement_projet"] = deps
+            self.r.info("Départements touchés par la ZIP + %s km : %s" % (self.tampon_km, deps))
+        if regs:
+            vars_["region_projet"] = regs
+            self.r.info("Régions correspondantes : %s" % regs)
+        vars_["epes_tampon_km"] = str(self.tampon_km)
+        vars_["epes_zip_source"] = self.zip_src
+        for k, v in vars_.items():
+            QgsExpressionContextUtils.setProjectVariable(self.p, k, v)
+        for k in self.conf.get("variables_mission", []):
+            if not vars_.get(k):
+                self.r.alertes.append("Variable @%s à renseigner (Projet > Propriétés > Variables)" % k)
+
+    def mises_en_page(self):
+        dossier = os.path.join(self.dc, "mises_en_page")
+        n = 0
+        for f in sorted(os.listdir(dossier)):
+            if not f.endswith(".qpt"):
+                continue
+            d = self.doc(os.path.join(dossier, f))
+            if d is None:
+                self.r.alertes.append("Mise en page illisible : %s" % f)
+                continue
+            mep = QgsPrintLayout(self.p)
+            ctx = QgsReadWriteContext()
+            ctx.setPathResolver(self.p.pathResolver())
+            ok = mep.readLayoutXml(d.documentElement(), d, ctx)
+            if not ok:
+                self.r.alertes.append("Mise en page non chargée : %s" % f)
+                continue
+            self.p.layoutManager().addLayout(mep)
+            n += 1
+        self.r.info("Mises en page créées : %d" % n)

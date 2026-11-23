@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.4.1)
+# EPES – Création de projet de mission (prototype 0.5.0)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -7,7 +7,7 @@ Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.4.1.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.5.0.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -87,6 +87,21 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - **Champs calculés** (`calculs.json` › `champs_calcules`) : pour Habiter, `ae` (aire d'étude la plus
   proche contenant le chef-lieu), `surface` (km²) et `densit_pop` (population / surface de la commune)
   sont ajoutés en champs virtuels à la couche des chefs-lieux s'ils n'existent pas dans la donnée.
+
+### Parcourir (2-3-04) : réseau routier
+
+Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemin, Escalier.
+- **Carrefours majeurs** : nœuds d'au moins 4 branches, ronds-points regroupés en un point
+  (fichier de contrôle `4-DATA VECTEUR/Milieu_humain/controle_carrefours.gpkg`).
+- **Étiquettes de routes** : un tronçon par route numérotée entre deux carrefours majeurs (au moins
+  1 km) ; le plus long segment du tronçon porte l'étiquette (champ calculé `ETI`). Si la donnée
+  contient déjà un champ `ETI` (sélection manuelle), il est conservé.
+- **Villes et temps d'accès** : villes traversées par au moins 4 branches (carrefour majeur dans la
+  commune), les 6 plus peuplées dans l'AEPE (à défaut ZIP + périmètre) ; trajet le plus rapide jusqu'au
+  premier contact avec le contour de la ZIP, sur toutes les routes carrossables, vitesses moyennes
+  BD TOPO (50 km/h à défaut), sens de circulation non pris en compte. Contrôle :
+  `controle_trajets_villes_zip.gpkg`. Recalculé par « Mettre à jour les calculs ».
+- **GR / GRP** : la légende liste les itinéraires présents dans la donnée téléchargée.
 
 ## Sources propres au modèle
 

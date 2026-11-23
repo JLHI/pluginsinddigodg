@@ -13,6 +13,19 @@ from .extracteur.sources import DEFAULT_CONFIG
 GROUPES = [("Communs", "GROUP_COMMUNS", "LAYERS_COMMUNS"), ("Paysage", "GROUP_PAYSAGE", "LAYERS_PAYSAGE"),
            ("EIE", "GROUP_EIE", "LAYERS_EIE"), ("MNB", "GROUP_MNB", "LAYERS_MNB")]
 DISTANCE_MIN_KM = 0.5   # minimum accepté par l'extracteur
+def ajouter_sources(supplementaires):
+    """Ajoute à la configuration de l'extracteur (en mémoire) les sources propres au modèle.
+    Le fichier sources.py n'est pas modifié. Sans effet si l'identifiant existe déjà."""
+    ajoutees = []
+    for e in supplementaires or []:
+        g, src = e.get("groupe"), e.get("source", {})
+        if g not in DEFAULT_CONFIG["groups"] or not src.get("id"):
+            continue
+        lst = DEFAULT_CONFIG["groups"][g]["sources"]
+        if not any(s["id"] == src["id"] for s in lst):
+            lst.append(dict(src))
+            ajoutees.append(src.get("name", src["id"]))
+    return ajoutees
 
 
 def sources_disponibles():

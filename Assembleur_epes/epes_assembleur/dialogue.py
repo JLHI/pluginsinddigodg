@@ -197,6 +197,8 @@ class DialogueGeneration(QDialog):
         extra = self._lire_modele("extraction.json")
         if isinstance(extra, dict):
             self.nomenc_modele |= set(extra.get("a_cocher", []))
+            ex.ajouter_sources(extra.get("sources_supplementaires", []))
+            self.sources = ex.sources_disponibles()
         self.lst_sources.clear()
         for s in self.sources:
             it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))

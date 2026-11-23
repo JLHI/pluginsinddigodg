@@ -76,7 +76,7 @@ def fichier_cible(racine, s):
 
 
 def etat_dernier_lancement(racine):
-    """Lit le dernier bloc des journaux de l'extracteur : {nom de source: 'ok' | 'echec' | 'ignore'}."""
+    """Lit les journaux de l'extracteur : {nom de source: 'ok' | 'echec' | 'ignore'} (dernier état connu)."""
     etat = {}
     for dossier in ("4-DATA VECTEUR", "3-DATA RASTER", "2-DATA TABLEUR"):
         chemin = os.path.join(racine, dossier, "EpesDataExtractorLogs.log")
@@ -87,7 +87,7 @@ def etat_dernier_lancement(racine):
                 blocs = f.read().split("=== EpesDataExtractor")
         except Exception:
             continue
-        for ligne in blocs[-1].splitlines():
+        for ligne in "\n".join(blocs[1:]).splitlines():   # tous les lancements : le plus récent l'emporte
             ligne = ligne.strip()
             if ligne.startswith("✓ "):
                 etat[ligne[2:].split(" : ")[0].strip()] = "ok"

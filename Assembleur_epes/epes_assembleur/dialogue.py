@@ -104,6 +104,13 @@ class DialogueGeneration(QDialog):
         regle.setWordWrap(True)
         regle.setStyleSheet("color: #555;")
         v3.addWidget(regle)
+        self.ck_remplacer = QCheckBox("Mode test : remplacer les données téléchargées et calculées déjà présentes")
+        self.ck_remplacer.setToolTip("Les fichiers cochés déjà présents sont supprimés puis téléchargés à nouveau, "
+                                     "et les couches calculées sont refaites. La couche de travail du consultant "
+                                     "n'est jamais touchée. Confirmation demandée.")
+        self.ck_remplacer.setStyleSheet("color: #a04000;")
+        self.ck_remplacer.toggled.connect(self._marquer_presentes)
+        v3.addWidget(self.ck_remplacer)
         self.lst_sources = QListWidget()
         self.lst_sources.setMinimumHeight(150)
         v3.addWidget(self.lst_sources)
@@ -234,7 +241,12 @@ class DialogueGeneration(QDialog):
             present = bool(racine) and os.path.exists(cible)
             base = "%s – %s" % (s["groupe"], s["nom"])
             fl = it.flags()
-            if present and ex.fichier_douteux(cible):
+            remplacer = getattr(self, "ck_remplacer", None) is not None and self.ck_remplacer.isChecked()
+            if present and remplacer:
+                it.setText(base + "   (présente : remplacée si cochée — mode test)")
+                it.setFlags(fl | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Checked if s["nomenclature"] in self.nomenc_modele else Qt.Unchecked)
+            elif present and (etat.get(s["nom"]) == "echec" or ex.fichier_douteux(cible)):
                 self.douteux.add(s["nomenclature"])
                 it.setText(base + "   (fichier incomplet, vide ou illisible : cocher pour le relancer)")
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
@@ -326,12 +338,17 @@ class DialogueGeneration(QDialog):
         """Sources à télécharger. Règle : une donnée présente n'est jamais écrasée.
         Exception explicite : un fichier vide ou illisible coché est mis de côté (renommé), après confirmation."""
         selection, conservees, a_remplacer = [], [], []
+        self.a_supprimer = []
+        remplacer = self.ck_remplacer.isChecked()
         for i in range(self.lst_sources.count()):
             it = self.lst_sources.item(i)
             s = it.data(Qt.UserRole)
             coche = it.checkState() == Qt.Checked
             if os.path.exists(ex.fichier_cible(racine, s)):
-                if coche and s["nomenclature"] in getattr(self, "douteux", set()):
+                if coche and remplacer:
+                    self.a_supprimer.append(s)
+                    selection.append(s)
+                elif coche and s["nomenclature"] in getattr(self, "douteux", set()):
                     a_remplacer.append(s)
                 elif coche or s["nomenclature"] in self.nomenc_modele:
                     conservees.append(s)
@@ -345,7 +362,13 @@ class DialogueGeneration(QDialog):
                                        "et les télécharger à nouveau ?" % noms)
             if rep == QMessageBox.Yes:
                 for s in a_remplacer:
-                    dest = ex.mettre_de_cote(ex.fichier_cible(racine, s))
+                    try:
+                        dest = ex.mettre_de_cote(ex.fichier_cible(racine, s))
+                    except OSError as e:
+                        self.log("Impossible de mettre de côté %s (fichier ouvert dans le projet ?) : %s"
+                                 % (s["nom"], e))
+                        conservees.append(s)
+                        continue
                     self.log("Mis de côté : %s" % os.path.basename(dest))
                     selection.append(s)
             else:
@@ -355,6 +378,37 @@ class DialogueGeneration(QDialog):
             for s in conservees:
                 self.log("   = %s" % s["nom"])
         return selection
+
+    def _preparer_remplacement(self, racine):
+        """Mode test : confirmation, fermeture du projet (fichiers verrouillés), suppression."""
+        if not self.a_supprimer:
+            return True
+        calc = []
+        cfg = self._lire_modele("calculs.json")
+        for k in ("points_haut_bas", "courbes"):
+            if isinstance(cfg, dict) and k in cfg:
+                calc.append(cfg[k]["vers"])
+        der = self._lire_modele("derivations.json")
+        if isinstance(der, dict):
+            calc += [d["vers"] for d in der.get("derivations", [])]
+        calc = [c for c in calc if os.path.exists(os.path.join(racine, c))]
+        noms = "\n".join("  - %s" % s["nom"] for s in self.a_supprimer)
+        if calc:
+            noms += "\n  + couches calculées : " + ", ".join(os.path.basename(c) for c in calc)
+        rep = QMessageBox.question(self, "EPES – mode test",
+                                   "Ces fichiers vont être SUPPRIMÉS puis refaits :\n%s\n\n"
+                                   "Le projet ouvert sera fermé sans enregistrement. "
+                                   "La couche de travail du consultant n'est pas touchée.\n\nContinuer ?" % noms)
+        if rep != QMessageBox.Yes:
+            return False
+        QgsProject.instance().clear()          # libère les fichiers ouverts
+        for s in self.a_supprimer:
+            ex.supprimer(ex.fichier_cible(racine, s))
+            self.log("Supprimé (mode test) : %s" % os.path.basename(ex.fichier_cible(racine, s)))
+        for c in calc:
+            ex.supprimer(os.path.join(racine, c))
+            self.log("Supprimé (mode test) : %s" % os.path.basename(c))
+        return True
 
     def _lancer_extraction(self, zip_src, km, racine, selection, titre):
         if km < ex.DISTANCE_MIN_KM:
@@ -405,6 +459,8 @@ class DialogueGeneration(QDialog):
         if not selection:
             self.log("Rien à télécharger : toutes les données cochées sont présentes.")
             return True
+        if not self._preparer_remplacement(racine):
+            return False
         self.contexte = {"racine": racine}
         return self._lancer_extraction(zip_src, km, racine, selection, "Relance")
 
@@ -435,6 +491,8 @@ class DialogueGeneration(QDialog):
         self.journal.clear()
         selection = self._selection(racine) if self.ck_extraction.isChecked() else []
         if selection:
+            if not self._preparer_remplacement(racine):
+                return False
             return self._lancer_extraction(self.contexte["zip_source"], km, racine, selection, "1/2")
         if self.ck_extraction.isChecked():
             self.log("1/2 – Données déjà présentes : pas de téléchargement.")

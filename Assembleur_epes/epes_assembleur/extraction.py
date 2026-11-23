@@ -259,6 +259,13 @@ def journaliser_controle(racine, lignes):
                 % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), "\n".join(lignes)))
 
 
+def supprimer(chemin):
+    """Mode test uniquement : supprime un fichier téléchargé ou calculé et ses annexes."""
+    for f in (chemin, chemin + "-wal", chemin + "-shm", chemin + ".aux.xml"):
+        if os.path.exists(f):
+            os.remove(f)
+
+
 def regler_delai_reseau():
     """Allonge le délai réseau de QGIS pendant l'extraction ; retourne l'ancienne valeur."""
     from qgis.core import QgsNetworkAccessManager

@@ -1,14 +1,22 @@
 # -*- coding: utf-8 -*-
-"""« Mettre à jour les calculs » sur le projet de mission ouvert (ex. une fois l'AEPE dessinée).
+"""Mises à jour du projet de mission ouvert :
+  - « Mettre à jour les calculs » (relief, points haut et bas, villes, statistiques), ex. une fois l'AEPE dessinée ;
+  - « Mettre à jour les statistiques par aire d'étude » (tableaux des mises en page 2-3-06 et 2-3-07) ;
+  - « Actualiser le tableau des labels des communes » (2-3-05).
 
-Ne réécrit aucun fichier : les points haut et bas sont écrits dans un NOUVEAU fichier daté et la
-couche y est rebranchée (style conservé) ; l'ancien fichier reste dans le dossier.
+Ne réécrit aucun fichier : les résultats sont écrits dans un NOUVEAU fichier daté et la
+couche y est rebranchée (identifiant et style conservés, donc mises en page et jointures intactes) ;
+l'ancien fichier reste dans le dossier.
 """
 import datetime
 import json
 import os
 
-from qgis.core import QgsExpressionContextUtils, QgsGeometry, QgsProject
+from qgis.core import (
+    QgsExpressionContextUtils, QgsGeometry, QgsLayoutItemAttributeTable, QgsPrintLayout, QgsProject,
+    QgsReadWriteContext, QgsVectorLayer,
+)
+from qgis.PyQt.QtXml import QDomDocument
 
 from . import calculs as ca
 
@@ -92,27 +100,203 @@ def mettre_a_jour_calculs(projet=None):
         msgs.append("Couche des villes (nœuds routiers) absente du projet : recréez le projet pour l'ajouter.")
 
     # statistiques par aire d'étude (ZVI, monuments historiques, sites) : nouveau fichier daté
-    scfg = cfg.get("stats_aires")
-    stl = couches.get(scfg["cle"]) if scfg else None
-    if scfg and stl is not None:
-        from . import statistiques as st
-        A = st.aires_l93(couches.get(e.get("cle_aires")), e.get("champ", "ae"), p) if couches.get(e.get("cle_aires")) else {}
-        if A:
-            L = st.calculer(A, zvi=couches.get((scfg.get("zvi") or {}).get("cle")), mh=couches.get((scfg.get("mh") or {}).get("cle")),
-                            sites=couches.get((scfg.get("sites") or {}).get("cle")), cfg=scfg, projet=p)
-            base = os.path.splitext(os.path.normpath(os.path.join(racine, scfg["vers"])))[0]
-            nouveau = "%s_%s.gpkg" % (base, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
-            st.ecrire(L, nouveau, "AEPE", p)
-            stl.setDataSource(nouveau + "|layername=stats_aires", stl.name(), "ogr")
-            msgs.append("Statistiques par aire : %s (nouveau fichier %s, l'ancien est conservé)"
-                        % (st.resume(L), os.path.basename(nouveau)))
-        else:
-            msgs.append("Statistiques par aire non calculées : aires d'étude non dessinées.")
-    elif scfg:
-        msgs.append("Couche « statistiques par aire » absente du projet : recréez le projet pour l'ajouter.")
+    if cfg.get("stats_aires"):
+        msgs += _statistiques(p, dc, cfg, racine, couches)[1]
 
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_calculs", lib)
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_provisoire", "1" if prov else "0")
+    _rafraichir_mises_en_page(p)
     p.setDirty(True)
     msgs.append("Pensez à enregistrer le projet. Les emprises des cartes suivent l'AEPE automatiquement.")
+    return True, msgs
+
+
+# ====================================================================== fonctions partagées
+def _contexte(p):
+    """(dossier du modèle, calculs.json, projet.json, racine de la mission, couches par clé) ou message d'erreur."""
+    sc = QgsExpressionContextUtils.projectScope(p)
+    modele = sc.variable("epes_modele")
+    if not modele:
+        return "Ce projet n'a pas été créé par le plugin EPES (variable @epes_modele absente)."
+    dc = os.path.join(DOSSIER_MODELES, str(modele))
+    if not os.path.exists(os.path.join(dc, "calculs.json")):
+        return "Pas de calculs déclarés pour le modèle %s." % modele
+    if not p.fileName():
+        return "Enregistrez d'abord le projet."
+    with open(os.path.join(dc, "calculs.json"), encoding="utf-8") as f:
+        cfg = json.load(f)
+    with open(os.path.join(dc, "projet.json"), encoding="utf-8") as f:
+        conf = json.load(f)
+    racine = os.path.dirname(p.absoluteFilePath())
+    for _ in conf.get("dossier_projet", "").strip("/").split("/"):
+        racine = os.path.dirname(racine)
+    couches = {l.customProperty("epes_cle"): l for l in p.mapLayers().values() if l.customProperty("epes_cle")}
+    return dc, cfg, conf, racine, couches
+
+
+def _date():
+    return datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+
+
+def _rafraichir_mises_en_page(p):
+    n = 0
+    for lay in p.layoutManager().printLayouts():
+        for mf in lay.multiFrames():
+            if isinstance(mf, QgsLayoutItemAttributeTable):
+                mf.refreshAttributes()
+                n += 1
+        lay.refresh()
+    return n
+
+
+def _rebrancher_absente(p, cle, lyr):
+    """Projets créés quand la couche manquait : les mises en page pointent vers « absente_<cle> ».
+    On remplace cette référence par l'identifiant de la couche ajoutée (mise en page relue à l'identique)."""
+    jeton, n = "absente_" + cle, 0
+    gest = p.layoutManager()
+    for lay in list(gest.printLayouts()):
+        d = QDomDocument()
+        ctx = QgsReadWriteContext()
+        ctx.setPathResolver(p.pathResolver())
+        d.appendChild(lay.writeXml(d, ctx))
+        xml = d.toString()
+        if jeton not in xml:
+            continue
+        d2 = QDomDocument()
+        d2.setContent(xml.replace(jeton, lyr.id()))
+        nouvelle = QgsPrintLayout(p)
+        nouvelle.readXml(d2.documentElement(), d2, ctx)
+        gest.removeLayout(lay)
+        gest.addLayout(nouvelle)
+        n += 1
+    return n
+
+
+def _ajouter_couche(p, dc, cle, source):
+    """Ajoute au projet une couche du modèle absente (style et groupe du modèle)."""
+    with open(os.path.join(dc, "couches.json"), encoding="utf-8") as f:
+        c = next((x for x in json.load(f) if x["cle"] == cle), None)
+    if c is None:
+        return None, 0
+    lyr = QgsVectorLayer(source, c["nom"], "ogr")
+    if not lyr.isValid():
+        return None, 0
+    if c.get("style") and os.path.exists(os.path.join(dc, c["style"])):
+        lyr.loadNamedStyle(os.path.join(dc, c["style"]))
+    lyr.setCustomProperty("epes_cle", cle)
+    p.addMapLayer(lyr, False)
+    grp = p.layerTreeRoot()
+    for nom in [x.strip() for x in c.get("groupe", "").split("›") if x.strip()]:
+        grp = grp.findGroup(nom) or grp.addGroup(nom)
+    grp.addLayer(lyr)
+    return lyr, _rebrancher_absente(p, cle, lyr) + _rebrancher_tables(p, lyr)
+
+
+def _rebrancher_tables(p, lyr):
+    """Tableaux restés sans couche (QGIS oublie la référence d'une couche absente à l'enregistrement) :
+    rebranchés sur `lyr` si tous les champs cités par leur filtre et leurs colonnes existent dans `lyr`."""
+    import re
+    noms, n = set(lyr.fields().names()), 0
+    for lay in p.layoutManager().printLayouts():
+        for mf in lay.multiFrames():
+            if not isinstance(mf, QgsLayoutItemAttributeTable) or mf.vectorLayer() is not None \
+                    or mf.source() != QgsLayoutItemAttributeTable.LayerAttributes:
+                continue
+            cols = list(mf.columns())
+            texte = (mf.featureFilter() or "") + " " + " ".join(c.attribute() for c in cols)
+            champs = set(re.findall(r'"([^"]+)"', texte)) | {c.attribute() for c in cols if re.fullmatch(r"\w+", c.attribute())}
+            if champs and champs <= noms:
+                mf.setVectorLayer(lyr)
+                mf.setColumns(cols)        # setVectorLayer réinitialise les colonnes
+                n += 1
+    return n
+
+
+def _statistiques(p, dc, cfg, racine, couches):
+    from . import statistiques as st
+    scfg = cfg["stats_aires"]
+    e = cfg.get("emprise", {})
+    aires = couches.get(e.get("cle_aires"))
+    A = st.aires_l93(aires, e.get("champ", "ae"), p) if aires is not None else {}
+    if not A:
+        return False, ["Statistiques par aire non calculées : aires d'étude non dessinées "
+                       "(couche « %s », champ « %s »)." % (aires.name() if aires else e.get("cle_aires"), e.get("champ", "ae"))]
+    L = st.calculer(A, zvi=couches.get((scfg.get("zvi") or {}).get("cle")), mh=couches.get((scfg.get("mh") or {}).get("cle")),
+                    sites=couches.get((scfg.get("sites") or {}).get("cle")), cfg=scfg, projet=p)
+    base = os.path.splitext(os.path.normpath(os.path.join(racine, scfg["vers"])))[0]
+    nouveau = "%s_%s.gpkg" % (base, _date())
+    st.ecrire(L, nouveau, "AEPE", p)
+    src = nouveau + "|layername=stats_aires"
+    msgs = []
+    stl = couches.get(scfg["cle"])
+    if stl is not None:
+        stl.setDataSource(src, stl.name(), "ogr")
+    else:
+        stl, n = _ajouter_couche(p, dc, scfg["cle"], src)
+        if stl is None:
+            return False, ["Statistiques calculées (%s) mais couche impossible à ajouter au projet." % os.path.basename(nouveau)]
+        msgs.append("Couche « %s » ajoutée au projet (%d mise(s) en page rebranchée(s))." % (stl.name(), n))
+    stl.reload()
+    msgs.insert(0, "Statistiques par aire : %s (nouveau fichier %s, l'ancien est conservé)" % (st.resume(L), os.path.basename(nouveau)))
+    return True, msgs
+
+
+# ====================================================================== boutons
+def mettre_a_jour_statistiques(projet=None):
+    """Recalcule les statistiques par aire d'étude et rafraîchit les tableaux des mises en page."""
+    p = projet or QgsProject.instance()
+    c = _contexte(p)
+    if isinstance(c, str):
+        return False, [c]
+    dc, cfg, conf, racine, couches = c
+    if not cfg.get("stats_aires"):
+        return False, ["Pas de statistiques par aire déclarées pour ce modèle."]
+    ok, msgs = _statistiques(p, dc, cfg, racine, couches)
+    if ok:
+        msgs.append("Tableaux des mises en page rafraîchis : %d." % _rafraichir_mises_en_page(p))
+        msgs.append("Pensez à enregistrer le projet.")
+        p.setDirty(True)
+    return ok, msgs
+
+
+def actualiser_labels_communes(projet=None):
+    """Recalcule la table des labels des communes (listes de référence du plugin + Atlas des patrimoines
+    de la mission) dans un nouveau fichier daté et y rebranche la couche."""
+    from . import patrimoine as pa
+    p = projet or QgsProject.instance()
+    c = _contexte(p)
+    if isinstance(c, str):
+        return False, [c]
+    dc, cfg, conf, racine, couches = c
+    pc = cfg.get("patrimoine_communes")
+    if not pc:
+        return False, ["Pas de table des labels des communes déclarée pour ce modèle."]
+    m = lambda x: os.path.normpath(os.path.join(racine, x.split("|")[0])) + (("|" + x.split("|", 1)[1]) if "|" in x else "")
+    base = os.path.splitext(os.path.normpath(os.path.join(racine, pc["vers"])))[0]
+    nouveau = "%s_%s.gpkg" % (base, _date())
+    infos = []
+    n, nl = pa.calculer(m(pc["communes"]), {k: m(v) for k, v in pc.get("atlas", {}).items()},
+                        os.path.join(dc, pc["reference"]),
+                        os.path.join(dc, pc["complements"]) if pc.get("complements") else None,
+                        nouveau, pc.get("seuil_m2", 1000), p, infos.append)
+    src = nouveau + "|layername=patrimoine_communes"
+    msgs = ["Labels des communes : %d communes, dont %d avec au moins un label (nouveau fichier %s, l'ancien est conservé)"
+            % (n, nl, os.path.basename(nouveau))] + infos
+    lyr = couches.get(pc["cle"])
+    if lyr is not None:
+        lyr.setDataSource(src, lyr.name(), "ogr")
+        lyr.reload()
+    else:
+        lyr, k = _ajouter_couche(p, dc, pc["cle"], src)
+        if lyr is None:
+            return False, msgs + ["Couche des labels impossible à ajouter au projet."]
+        msgs.append("Couche « %s » ajoutée au projet (%d mise(s) en page rebranchée(s))." % (lyr.name(), k))
+    # couches qui joignent cette table (ex. communes de la carte 2-3-05) : jointure relue
+    for l in p.mapLayers().values():
+        if isinstance(l, QgsVectorLayer) and any(j.joinLayerId() == lyr.id() for j in l.vectorJoins()):
+            l.updateFields()
+            l.triggerRepaint()
+    _rafraichir_mises_en_page(p)
+    msgs.append("Pensez à enregistrer le projet.")
+    p.setDirty(True)
     return True, msgs

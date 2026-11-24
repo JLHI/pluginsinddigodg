@@ -16,31 +16,50 @@ class EpesAssembleur:
         self.dlg = None
 
     def initGui(self):  # noqa: N802
-        a = QAction(QIcon(os.path.join(ICI, "icon.svg")), "Créer un projet de mission…", self.iface.mainWindow())
+        fen = self.iface.mainWindow()
+        a = QAction(QIcon(os.path.join(ICI, "icon.svg")), "Créer un projet de mission…", fen)
         a.triggered.connect(self.ouvrir)
-        self.iface.addToolBarIcon(a)
-        self.iface.addPluginToMenu(MENU, a)
-        c = QAction("Mettre à jour les calculs (relief, points haut et bas, villes et temps d'accès, statistiques par aire)", self.iface.mainWindow())
-        c.triggered.connect(self.mettre_a_jour)
-        self.iface.addPluginToMenu(MENU, c)
-        b = QAction("Aide (LISEZ-MOI)", self.iface.mainWindow())
+        c = QAction("Mettre à jour les calculs (relief, points haut et bas, villes et temps d'accès, statistiques par aire)", fen)
+        c.triggered.connect(lambda: self.lancer("mettre_a_jour_calculs"))
+        s = QAction("Mettre à jour les statistiques par aire d'étude", fen)
+        s.setToolTip("Recalcule ZVI, monuments historiques et sites par aire d'étude (tableaux 2-3-06 et 2-3-07) "
+                     "une fois les aires d'étude dessinées")
+        s.triggered.connect(lambda: self.lancer("mettre_a_jour_statistiques"))
+        l = QAction("Actualiser le tableau des labels des communes", fen)
+        l.setToolTip("Recalcule les labels des communes (2-3-05) : listes de référence et Atlas des patrimoines")
+        l.triggered.connect(lambda: self.lancer("actualiser_labels_communes"))
+        b = QAction("Aide (LISEZ-MOI)", fen)
         b.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.join(ICI, "LISEZ-MOI.md"))))
-        self.iface.addPluginToMenu(MENU, b)
-        self.actions = [a, c, b]
+        for x in (a, c, s, l, b):
+            self.iface.addPluginToMenu(MENU, x)
+        # barre d'outils « EPES » : création + deux boutons de mise à jour
+        self.barre = self.iface.addToolBar("EPES")
+        self.barre.setObjectName("EPESBarre")
+        s.setIconText("Stats aires")
+        l.setIconText("Labels communes")
+        for x in (a, s, l):
+            self.barre.addAction(x)
+        self.actions = [a, c, s, l, b]
 
     def unload(self):
         for a in self.actions:
             self.iface.removePluginMenu(MENU, a)
-            self.iface.removeToolBarIcon(a)
         self.actions = []
+        if getattr(self, "barre", None) is not None:
+            self.barre.deleteLater()
+            self.barre = None
 
-    def mettre_a_jour(self):
-        from qgis.PyQt.QtWidgets import QMessageBox
-        from .mise_a_jour import mettre_a_jour_calculs
+    def lancer(self, quoi):
+        from qgis.PyQt.QtCore import Qt
+        from qgis.PyQt.QtWidgets import QApplication, QMessageBox
+        from . import mise_a_jour
+        QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            ok, msgs = mettre_a_jour_calculs()
+            ok, msgs = getattr(mise_a_jour, quoi)()
         except Exception as e:
             ok, msgs = False, ["Erreur : %s" % e]
+        finally:
+            QApplication.restoreOverrideCursor()
         (QMessageBox.information if ok else QMessageBox.warning)(self.iface.mainWindow(), "EPES", "\n".join(msgs))
 
     def ouvrir(self):

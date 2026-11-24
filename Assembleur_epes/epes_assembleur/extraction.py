@@ -4,7 +4,7 @@ import os
 
 from qgis.PyQt.QtCore import QObject, pyqtSignal
 from qgis.core import (
-    QgsProcessingAlgRunnerTask, QgsProcessingContext, QgsProcessingFeedback, QgsProject,
+    QgsProcessingAlgRunnerTask, QgsProcessingContext, QgsProcessingFeedback, QgsProject, QgsTask,
 )
 
 from .extracteur.epes_data_extractor import AutoDataPrepAlgorithm, _sorted_sources
@@ -332,3 +332,98 @@ def regler_delai_reseau():
 def retablir_delai_reseau(ancien):
     from qgis.core import QgsNetworkAccessManager
     QgsNetworkAccessManager.setTimeout(ancien)
+
+
+# ---------------------------------------------------------------- MNT IGN par tuiles (secours)
+NODATA_MNT = -99999.0
+
+
+def est_mnt_ign(s):
+    return source_config(s).get("type") == "raster_ign"
+
+
+def tuiles_mnt(bbox_2154, resolution=5.0, max_px=2000):
+    """Découpage de l'emprise (L93) en tuiles WMS EPSG:4326 alignées sur la même grille de pixels que la
+    requête en une pièce de l'extracteur. Retourne (largeur, hauteur, [(lat0, lon0, lat1, lon1, px_w, px_h, i, j)])."""
+    from qgis.core import QgsCoordinateReferenceSystem, QgsCoordinateTransform
+    w = max(1, int(round(bbox_2154.width() / resolution)))
+    h = max(1, int(round(bbox_2154.height() / resolution)))
+    tr = QgsCoordinateTransform(QgsCoordinateReferenceSystem("EPSG:2154"), QgsCoordinateReferenceSystem("EPSG:4326"),
+                                QgsProject.instance())
+    bb = tr.transformBoundingBox(bbox_2154)
+    dlon, dlat = bb.width() / w, bb.height() / h
+    res = []
+    for j, y0 in enumerate(range(0, h, max_px)):          # j : rangée depuis le nord
+        for i, x0 in enumerate(range(0, w, max_px)):
+            pw, ph = min(max_px, w - x0), min(max_px, h - y0)
+            lon0 = bb.xMinimum() + x0 * dlon
+            lat1 = bb.yMaximum() - y0 * dlat
+            res.append((lat1 - ph * dlat, lon0, lat1, lon0 + pw * dlon, pw, ph, i, j))
+    return w, h, res
+
+
+class TelechargementMnt(QgsTask):
+    """MNT RGE ALTI par tuiles de 2 000 px au plus, 3 essais par tuile, assemblage GDAL avec la valeur
+    « pas de donnée » déclarée (-99999). Utilisé quand le téléchargement en une pièce de l'extracteur échoue
+    (HTTP 504 du service IGN sur les grandes emprises)."""
+
+    def __init__(self, s, bbox_2154, cible, relais):
+        super().__init__("EPES – MNT par tuiles", QgsTask.CanCancel)
+        self.conn = source_config(s).get("conn", {})
+        self.bbox, self.cible, self.relais = bbox_2154, cible, relais
+        self.erreur = None
+
+    def _msg(self, m):
+        self.relais.message.emit(m)
+
+    def run(self):
+        import tempfile
+        import time
+        from osgeo import gdal
+        from qgis.core import QgsBlockingNetworkRequest
+        from qgis.PyQt.QtCore import QUrl
+        from qgis.PyQt.QtNetwork import QNetworkRequest
+        try:
+            url0 = self.conn.get("wms_url", "https://data.geopf.fr/wms-r")
+            couche = self.conn.get("layer", "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES")
+            w, h, tuiles = tuiles_mnt(self.bbox, float(self.conn.get("resolution", 5)))
+            self._msg("MNT : nouvel essai par tuiles (%d tuiles, %d × %d px)…" % (len(tuiles), w, h))
+            dossier = tempfile.mkdtemp(prefix="epes_mnt_")
+            chemins = []
+            for k, (la0, lo0, la1, lo1, pw, ph, i, j) in enumerate(tuiles, 1):
+                url = ("%s?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=%s&STYLES=&FORMAT=image/geotiff"
+                       "&CRS=EPSG:4326&BBOX=%.10f,%.10f,%.10f,%.10f&WIDTH=%d&HEIGHT=%d&EXCEPTIONS=text/xml"
+                       % (url0, couche, la0, lo0, la1, lo1, pw, ph))
+                for essai in range(1, 4):
+                    if self.isCanceled():
+                        return False
+                    req = QgsBlockingNetworkRequest()
+                    err = req.get(QNetworkRequest(QUrl(url)), forceRefresh=True)
+                    data = bytes(req.reply().content()) if err == QgsBlockingNetworkRequest.NoError else b""
+                    if data[:2] in (b"II", b"MM"):
+                        break
+                    self._msg("   tuile %d/%d, essai %d en échec : %s" % (k, len(tuiles), essai,
+                              req.errorMessage() or data[:120].decode("utf-8", "replace")))
+                    time.sleep(10 * essai)
+                else:
+                    raise IOError("tuile %d/%d impossible à télécharger après 3 essais" % (k, len(tuiles)))
+                p = os.path.join(dossier, "t_%d_%d.tif" % (j, i))
+                with open(p, "wb") as f:
+                    f.write(data)
+                chemins.append(p)
+                self._msg("   tuile %d/%d reçue" % (k, len(tuiles)))
+                self.setProgress(100.0 * k / len(tuiles))
+            vrt = gdal.BuildVRT(os.path.join(dossier, "mnt.vrt"), chemins, srcNodata=NODATA_MNT, VRTNodata=NODATA_MNT)
+            vrt = None
+            os.makedirs(os.path.dirname(self.cible), exist_ok=True)
+            tmp = self.cible + ".part"
+            ds = gdal.Translate(tmp, os.path.join(dossier, "mnt.vrt"), format="GTiff", noData=NODATA_MNT,
+                                creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
+            if ds is None:
+                raise IOError("assemblage GDAL impossible")
+            ds = None
+            os.replace(tmp, self.cible)
+            return True
+        except Exception as e:
+            self.erreur = str(e)
+            return False

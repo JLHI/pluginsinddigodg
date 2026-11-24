@@ -308,6 +308,11 @@ class DialogueGeneration(QDialog):
             self.unsetCursor()
 
     def _annuler(self):
+        tm = getattr(self, "tache_mnt", None)
+        if tm is not None and getattr(self, "mnt_tente", False):
+            self.log("Annulation du MNT par tuiles demandée…")
+            tm.cancel()
+            return
         if self.extraction:
             self.log("Annulation demandée…")
             self.extraction.annule = True
@@ -522,6 +527,26 @@ class DialogueGeneration(QDialog):
         if hasattr(self, "delai_reseau"):
             ex.retablir_delai_reseau(self.delai_reseau)
         racine = self.contexte["racine"]
+        mnt = [s for s in getattr(self, "attendues", []) if ex.est_mnt_ign(s)
+               and not os.path.exists(ex.fichier_cible(racine, s))]
+        if mnt and not getattr(self, "mnt_tente", False) and getattr(self, "bbox_extraction", None) is not None:
+            self.mnt_tente = True
+            self.bt_annuler.setEnabled(True)
+            self.relais_mnt = ex.Relais()
+            self.relais_mnt.message.connect(self.log)
+            self.tache_mnt = ex.TelechargementMnt(mnt[0], self.bbox_extraction, ex.fichier_cible(racine, mnt[0]),
+                                                  self.relais_mnt)
+
+            def fin_mnt(*a):
+                t = self.tache_mnt
+                self.log("MNT par tuiles : %s" % ("téléchargé" if os.path.exists(ex.fichier_cible(racine, mnt[0]))
+                                                  else "échec (%s)" % (t.erreur or "annulé")))
+                self._extraction_finie(ok)
+            self.tache_mnt.taskCompleted.connect(fin_mnt)
+            self.tache_mnt.taskTerminated.connect(fin_mnt)
+            QgsApplication.taskManager().addTask(self.tache_mnt)
+            return
+        self.mnt_tente = False
         self._controler_exhaustivite(racine)
         manquantes = [s["nom"] for s in getattr(self, "attendues", [])
                       if not os.path.exists(ex.fichier_cible(racine, s))]

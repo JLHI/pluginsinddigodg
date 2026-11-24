@@ -193,6 +193,9 @@ fichier daté).
 
 ## Limites connues
 
+- Relief sur le littoral : bornes de l'analyse thématique et points haut / bas calculés sur l'emprise
+  d'étude limitée aux communes (terres, `calculs.json` › `relief.masque_terre`) ; courbes de niveau à partir de
+  20 m (aucune en mer ni au niveau 0).
 - MNT : une valeur inférieure à -500 m est considérée comme « pas de donnée » (le RGE ALTI code la mer
   -99999 sans toujours le déclarer). Elle est ignorée dans les calculs et masquée à l'affichage.
 

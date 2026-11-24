@@ -84,7 +84,14 @@ projet déjà créé viendra avec la fonction de mise à jour).
   Recale le relief, recalcule les points haut et bas dans un **nouveau fichier daté** (l'ancien reste),
   met à jour les libellés de légende, les villes et temps d'accès et les statistiques par aire.
   Enregistrer ensuite le projet.
+- **Étiquettes limitées aux aires d'étude** (règle EPES, modèle v0.10) : toutes les couches, sauf les
+  départements, n'étiquettent que les entités qui touchent les aires d'étude (propriété « Afficher
+  l'étiquette » + variable `@epes_etiquettes_aires`). Si les aires ne sont pas dessinées à la création, toutes
+  les étiquettes restent affichées (signalé dans le rapport) : lancer **Aires d'étude** après la saisie.
 - **Barre d'outils EPES** (aussi dans le menu EPES) :
+  - **Aires d'étude** = *Mettre à jour après saisie des aires d'étude* : relief, points haut et bas, villes
+    et temps d'accès, étiquettes de routes (découpées sur les aires), statistiques, et limitation des
+    étiquettes aux aires d'étude ;
   - **Stats aires** = *Mettre à jour les statistiques par aire d'étude* : à lancer une fois les aires
     d'étude dessinées ou modifiées ; recalcule la table dans un nouveau fichier daté et rafraîchit les
     tableaux des mises en page 2-3-06 et 2-3-07 ;
@@ -151,6 +158,12 @@ fichier daté).
   journal liste les colonnes disponibles ;
 - `sources_alternatives` : fichier à privilégier pour une couche du modèle (ex. les tables INSEE
   à la place des tableurs `unite_urbaine_2020.xlsx`).
+- WFS Géoplateforme **Zones nécessitant l'avis du gestionnaire (terrestre)** (`https://data.geopf.fr/wfs`,
+  couche `zones_necessitant_avis_gestionnaire_terrestre`), cochée d'office, enregistrée dans
+  `4-DATA VECTEUR/Paysage/Données réglementaires/zones_necessitant_avis_gestionnaire_terrestre.gpkg` et
+  utilisée à la place de l'ancien shapefile. Nom de couche écrit `*:nom` : l'espace de noms est lu dans le
+  GetCapabilities au premier téléchargement puis mémorisé ;
+- `champs_attendus` : champs dont dépend un style (ex. `zonage`), contrôlés à la création (alerte sinon).
 
 ## Règles de sécurité
 

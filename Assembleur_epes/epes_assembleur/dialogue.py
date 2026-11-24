@@ -405,12 +405,15 @@ class DialogueGeneration(QDialog):
         for _ in range(5):
             QgsApplication.processEvents()
         self.recalculer = True
+        self.mis_de_cote = {}
         for s in self.a_supprimer:
             cible = ex.fichier_cible(racine, s)
             if cible.lower().endswith(".tif"):
-                if ex.supprimer(cible):
-                    self.log("Supprimé (mode test) : %s" % os.path.basename(cible))
-                else:
+                try:
+                    self.mis_de_cote[cible] = ex.mettre_de_cote(cible)
+                    self.log("Mis de côté (mode test, remis en place si le nouveau téléchargement échoue) : %s"
+                             % os.path.basename(cible))
+                except OSError:
                     self.log("Verrouillé, non remplacé : %s (fermez QGIS ou attendez la fin de la "
                              "synchronisation OneDrive, puis relancez)" % os.path.basename(cible))
                     self.attendues = [x for x in getattr(self, "attendues", []) if x is not s]
@@ -547,6 +550,11 @@ class DialogueGeneration(QDialog):
             QgsApplication.taskManager().addTask(self.tache_mnt)
             return
         self.mnt_tente = False
+        for cible, ancien in list(getattr(self, "mis_de_cote", {}).items()):
+            if not os.path.exists(cible) and os.path.exists(ancien):
+                os.rename(ancien, cible)
+                self.log("Nouveau téléchargement en échec : ancien fichier remis en place (%s)" % os.path.basename(cible))
+        self.mis_de_cote = {}
         self._controler_exhaustivite(racine)
         manquantes = [s["nom"] for s in getattr(self, "attendues", [])
                       if not os.path.exists(ex.fichier_cible(racine, s))]

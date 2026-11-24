@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.13
+version=0.5.14
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.13 (24/11/2026) : bouton « Compléter le projet » — ajoute au projet ouvert les couches du modèle dont la donnée est arrivée depuis la création (ex. MNT), avec style, groupe, thèmes, légendes et tableaux des mises en page, et les calculs qui en dépendent (relief, points haut et bas, courbes) ; rien n'est retiré ni écrasé.
+changelog=0.5.14 (24/11/2026) : une seule fenêtre à deux onglets — « Créer un projet » et « Mettre à jour le projet ouvert » (état du projet et des données, téléchargement des données manquantes puis complétion, compléter le projet, mise à jour après saisie des aires d'étude, statistiques, labels des communes) ; barre EPES réduite à deux boutons ; ZVI WindPRO : champ RESULT contrôlé.
+  0.5.13 (24/11/2026) : bouton « Compléter le projet » — ajoute au projet ouvert les couches du modèle dont la donnée est arrivée depuis la création (ex. MNT), avec style, groupe, thèmes, légendes et tableaux des mises en page, et les calculs qui en dépendent (relief, points haut et bas, courbes) ; rien n'est retiré ni écrasé.
   0.5.12 (24/11/2026) : modèle v0.11 (plus aucune image externe : vagues, hachures et flèche du nord intégrées) ; relief littoral : bornes et points haut / bas calculés sur les terres (communes), pas de courbes de niveau en mer ; MNT par tuiles enregistré en EPSG:4326.
   0.5.11 (24/11/2026) : une donnée retirée des données cochées d'office (ex. RGE ALTI 5 m) n'est plus recochée parce qu'elle avait échoué au dernier téléchargement.
   0.5.10 (24/11/2026) : Paysage éolien — relief à partir de la BD ALTI 25 m (WMS Géoplateforme, environ 1 700 px pour un périmètre de 20 km) à la place du RGE ALTI 5 m, qui n'est plus coché d'office (il reste disponible et sera utilisé si la BD ALTI est absente).

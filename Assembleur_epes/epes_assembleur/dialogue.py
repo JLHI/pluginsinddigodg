@@ -210,6 +210,7 @@ class DialogueGeneration(QDialog):
         extra = self._lire_modele("extraction.json")
         if isinstance(extra, dict):
             self.nomenc_modele |= set(extra.get("a_cocher", []))
+            self.nomenc_modele -= set(extra.get("a_decocher", []))   # données du modèle remplacées par une autre source
             ex.ajouter_sources(extra.get("sources_supplementaires", []))
             ex.ajouter_tables(extra.get("tables_supplementaires", []))
             self.sources = ex.sources_disponibles()

@@ -402,6 +402,13 @@ class TelechargementMnt(QgsTask):
                     data = bytes(req.reply().content()) if err == QgsBlockingNetworkRequest.NoError else b""
                     if data[:2] in (b"II", b"MM"):
                         break
+                    corps = data.decode("utf-8", "replace") if data else bytes(req.reply().content()).decode("utf-8", "replace")
+                    secours = self.conn.get("layer_secours")
+                    if k == 1 and secours and secours != couche and "LayerNotDefined" in corps:
+                        self._msg("   couche %s inconnue du service : couche de secours %s, même résolution" % (couche, secours))
+                        url = url.replace("LAYERS=%s&" % couche, "LAYERS=%s&" % secours)
+                        couche = secours
+                        continue
                     self._msg("   tuile %d/%d, essai %d en échec : %s" % (k, len(tuiles), essai,
                               req.errorMessage() or data[:120].decode("utf-8", "replace")))
                     time.sleep(10 * essai)

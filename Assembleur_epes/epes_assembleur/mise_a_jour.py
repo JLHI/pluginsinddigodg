@@ -345,3 +345,9 @@ def actualiser_labels_communes(projet=None):
     msgs.append("Pensez à enregistrer le projet.")
     p.setDirty(True)
     return True, msgs
+
+
+def completer_projet(projet=None):
+    """Bouton « Compléter le projet » (voir completer.py)."""
+    from .completer import completer_projet as completer
+    return completer(projet)

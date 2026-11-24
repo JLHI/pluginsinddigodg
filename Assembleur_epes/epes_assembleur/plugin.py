@@ -32,18 +32,24 @@ class EpesAssembleur:
         l = QAction("Actualiser le tableau des labels des communes", fen)
         l.setToolTip("Recalcule les labels des communes (2-3-05) : listes de référence et Atlas des patrimoines")
         l.triggered.connect(lambda: self.lancer("actualiser_labels_communes"))
+        k = QAction("Compléter le projet (couches dont la donnée est arrivée depuis la création)", fen)
+        k.setIconText("Compléter")
+        k.setToolTip("Ajoute au projet ouvert les couches du modèle dont la donnée est maintenant présente dans le "
+                     "dossier de mission (ex. MNT téléchargé après la création), avec style, groupe, thèmes, "
+                     "légendes et calculs ; rien n'est retiré ni écrasé")
+        k.triggered.connect(lambda: self.lancer("completer_projet"))
         b = QAction("Aide (LISEZ-MOI)", fen)
         b.triggered.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(os.path.join(ICI, "LISEZ-MOI.md"))))
-        for x in (a, c, s, l, b):
+        for x in (a, k, c, s, l, b):
             self.iface.addPluginToMenu(MENU, x)
         # barre d'outils « EPES » : création + deux boutons de mise à jour
         self.barre = self.iface.addToolBar("EPES")
         self.barre.setObjectName("EPESBarre")
         s.setIconText("Stats aires")
         l.setIconText("Labels communes")
-        for x in (a, c, s, l):
+        for x in (a, k, c, s, l):
             self.barre.addAction(x)
-        self.actions = [a, c, s, l, b]
+        self.actions = [a, k, c, s, l, b]
 
     def unload(self):
         for a in self.actions:

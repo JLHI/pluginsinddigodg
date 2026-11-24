@@ -78,6 +78,10 @@ def mettre_a_jour_calculs(projet=None):
                                        zipl.crs() if zipl else None, tampon, e.get("champ", "ae"), e.get("valeur", "AEPE"))
     if geom is None:
         return False, ["Emprise d'étude introuvable (ni AEPE ni ZIP)."]
+    from qgis.core import QgsRasterLayer
+    for l in p.mapLayers().values():
+        if isinstance(l, QgsRasterLayer) and l.source() == rel.source():
+            ca.masquer_nodata_couche(l)
     vmin, vmax, pmin, pmax = ca.extremes_raster(rel.source(), geom)
     msgs.append("Emprise des calculs : %s" % lib)
     if prov:

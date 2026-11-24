@@ -39,6 +39,52 @@ def emprise_etude(projet, couche_aires, zip_geom, zip_crs, tampon_km, champ="ae"
 
 
 # ---------------------------------------------------------------- relief
+# Valeurs de MNT impossibles en France : « pas de donnée » non déclarée (ex. -99999 en mer dans le RGE ALTI)
+SEUIL_NODATA = -500.0
+
+
+def nodata_mnt(bande):
+    """Valeur « pas de donnée » du MNT : celle déclarée dans le fichier, sinon la valeur sentinelle trouvée
+    dans un aperçu sous-échantillonné (ex. -99999 sur la mer), sinon None."""
+    nd = bande.GetNoDataValue()
+    if nd is not None:
+        return nd
+    xs, ys = bande.XSize, bande.YSize
+    k = max(1, max(xs, ys) // 2000)
+    a = bande.ReadAsArray(0, 0, xs, ys, buf_xsize=max(1, xs // k), buf_ysize=max(1, ys // k)).astype("float64")
+    bas = a[a < SEUIL_NODATA]
+    return float(bas.min()) if bas.size else None
+
+
+def plage_valide(bande, nodata=None):
+    """(min, max) approximatifs des valeurs valides (aperçu sous-échantillonné)."""
+    xs, ys = bande.XSize, bande.YSize
+    k = max(1, max(xs, ys) // 2000)
+    a = bande.ReadAsArray(0, 0, xs, ys, buf_xsize=max(1, xs // k), buf_ysize=max(1, ys // k)).astype("float64")
+    m = np.isfinite(a) & (a > SEUIL_NODATA)
+    if nodata is not None:
+        m &= a != nodata
+    return (float(a[m].min()), float(a[m].max())) if m.any() else (None, None)
+
+
+def masquer_nodata_couche(couche):
+    """Couche raster QGIS : la valeur sentinelle du MNT (ex. -99999) devient « pas de donnée » d'affichage
+    (réglage du projet, le fichier n'est pas modifié). Retourne True si un réglage a été ajouté."""
+    from qgis.core import QgsRasterRange
+    dp = couche.dataProvider()
+    if dp.sourceHasNoDataValue(1) or dp.userNoDataValues(1):
+        return False
+    ds = gdal.Open(couche.source())
+    if ds is None:
+        return False
+    nd = nodata_mnt(ds.GetRasterBand(1))
+    if nd is None:
+        return False
+    dp.setUserNoDataValue(1, [QgsRasterRange(-1e300, SEUIL_NODATA)])
+    couche.triggerRepaint()
+    return True
+
+
 def extremes_raster(chemin_raster, geom_l93):
     """Min et max du MNT dans l'emprise, avec leur position (x, y en L93). Lecture par bandes de lignes."""
     ds = gdal.Open(chemin_raster)
@@ -82,7 +128,7 @@ def extremes_raster(chemin_raster, geom_l93):
         m = mb.ReadAsArray(0, r0, w, n).astype(bool)
         if nodata is not None:
             m &= a != nodata
-        m &= np.isfinite(a)
+        m &= np.isfinite(a) & (a > SEUIL_NODATA)      # « pas de donnée » non déclarée (ex. -99999 en mer)
         if not m.any():
             continue
         av = np.where(m, a, np.nan)
@@ -183,8 +229,13 @@ def courbes_de_niveau(chemin_raster, chemin, intervalle, projet):
     lyr = tmp.CreateLayer("courbes", srs, ogr.wkbLineString)
     lyr.CreateField(ogr.FieldDefn("altitude", ogr.OFTReal))
     b = ds.GetRasterBand(1)
-    nd = b.GetNoDataValue()
-    gdal.ContourGenerate(b, float(intervalle), 0.0, [], 1 if nd is not None else 0, nd if nd is not None else 0.0,
+    nd = nodata_mnt(b)          # déclarée ou sentinelle (sinon des milliers de courbes entre -99999 et 0)
+    vmin, vmax = plage_valide(b, nd)
+    if vmin is None:
+        raise ValueError("aucune valeur valide dans le MNT")
+    pas = float(intervalle)
+    niveaux = [pas * i for i in range(int(np.floor(vmin / pas)), int(np.ceil(vmax / pas)) + 1)]
+    gdal.ContourGenerate(b, pas, 0.0, niveaux, 1 if nd is not None else 0, nd if nd is not None else 0.0,
                          lyr, -1, 0)
     mem = QgsVectorLayer("LineString?crs=%s" % QgsCoordinateReferenceSystem.fromWkt(ds.GetProjection()).authid(),
                          "courbes", "memory")

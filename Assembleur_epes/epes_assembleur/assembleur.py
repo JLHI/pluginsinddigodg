@@ -434,6 +434,12 @@ class Assembleur:
     def appliquer_calculs(self):
         """Après les styles : bornes du relief et libellés des points haut et bas."""
         rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
+        if rel is not None:
+            # MNT sans « pas de donnée » déclaré (ex. -99999 en mer) : masqué à l'affichage, fichier inchangé
+            n = sum(1 for l in self.objets.values() if isinstance(l, QgsRasterLayer) and l.source() == rel.source()
+                    and ca.masquer_nodata_couche(l))
+            if n:
+                self.r.info("MNT : valeurs « pas de donnée » non déclarées (mer…) masquées à l'affichage (%d couche(s))" % n)
         x = self._extremes() if rel is not None else False
         if x and ca.appliquer_bornes_relief(rel, x[0], x[1]):
             self.r.info("Analyse thématique du relief recalée : %d à %d m" % (round(x[0]), round(x[1])))

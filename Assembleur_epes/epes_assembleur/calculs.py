@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """
 Calculs dépendant de la mission : emprise d'étude, bornes du relief, points haut et bas,
-courbes de niveau. Utilisés à la création du projet et par « Mettre à jour les calculs ».
+courbes de niveau. Utilisés à la création du projet et par « Recalculer avec les aires d'étude ».
 
 Emprise d'étude : l'AEPE dessinée par le consultant si elle existe ; sinon, emprise PROVISOIRE
 = ZIP + périmètre saisi. Tout résultat obtenu sur l'emprise provisoire est signalé comme tel.

@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Mises à jour du projet de mission ouvert :
-  - « Mettre à jour les calculs » (relief, points haut et bas, villes, statistiques), ex. une fois l'AEPE dessinée ;
-  - « Mettre à jour les statistiques par aire d'étude » (tableaux des mises en page 2-3-06 et 2-3-07) ;
-  - « Actualiser le tableau des labels des communes » (2-3-05).
-Les deux premiers limitent aussi les étiquettes aux aires d'étude dès qu'elles sont dessinées (etiquettes.py).
+  - « Recalculer avec les aires d'étude » (mettre_a_jour_calculs) : relief, points haut et bas, villes-carrefours
+    et temps d'accès, étiquettes de routes, statistiques par aire (tableaux 2-3-06 et 2-3-07), étiquettes
+    limitées aux aires (etiquettes.py) ; chaque partie dont la couche manque est signalée et sautée ;
+  - « Actualiser le tableau des labels des communes » (2-3-05) ;
+  - mettre_a_jour_statistiques : statistiques seules (conservée pour compatibilité, plus de bouton dédié).
 
 Ne réécrit aucun fichier : les résultats sont écrits dans un NOUVEAU fichier daté et la
 couche y est rebranchée (identifiant et style conservés, donc mises en page et jointures intactes) ;
@@ -42,54 +43,8 @@ def _couches_par_cle(p, dc):
     return couches
 
 
-def mettre_a_jour_calculs(projet=None):
-    p = projet or QgsProject.instance()
-    sc = QgsExpressionContextUtils.projectScope(p)
-    modele = sc.variable("epes_modele")
-    if not modele:
-        return False, ["Ce projet n'a pas été créé par le plugin EPES (variable @epes_modele absente)."]
-    dc = os.path.join(DOSSIER_MODELES, str(modele))
-    chemin_cfg = os.path.join(dc, "calculs.json")
-    if not os.path.exists(chemin_cfg):
-        return False, ["Pas de calculs déclarés pour le modèle %s." % modele]
-    with open(chemin_cfg, encoding="utf-8") as f:
-        cfg = json.load(f)
-    with open(os.path.join(dc, "projet.json"), encoding="utf-8") as f:
-        conf = json.load(f)
-    if not p.fileName():
-        return False, ["Enregistrez d'abord le projet."]
-    racine = os.path.dirname(p.absoluteFilePath())
-    for _ in conf.get("dossier_projet", "").strip("/").split("/"):
-        racine = os.path.dirname(racine)
-
-    couches = _couches_par_cle(p, dc)
+def _points_haut_bas(p, cfg, racine, couches, vmin, vmax, pmin, pmax):
     msgs = []
-    rel = couches.get(cfg.get("relief", {}).get("cle"))
-    if rel is None:
-        return False, ["Relief (MNT) absent du projet : calculs impossibles."]
-    zipl = couches.get("zip")
-    zip_geom = QgsGeometry.unaryUnion([f.geometry() for f in zipl.getFeatures()]) if zipl else None
-    try:
-        tampon = float(str(sc.variable("epes_tampon_km") or "20").replace(",", "."))
-    except ValueError:
-        tampon = 20.0
-    e = cfg.get("emprise", {})
-    geom, lib, prov = ca.emprise_etude(p, couches.get(e.get("cle_aires")), zip_geom,
-                                       zipl.crs() if zipl else None, tampon, e.get("champ", "ae"), e.get("valeur", "AEPE"))
-    if geom is None:
-        return False, ["Emprise d'étude introuvable (ni AEPE ni ZIP)."]
-    from qgis.core import QgsRasterLayer
-    for l in p.mapLayers().values():
-        if isinstance(l, QgsRasterLayer) and l.source() == rel.source():
-            ca.masquer_nodata_couche(l)
-    vmin, vmax, pmin, pmax = ca.extremes_raster(
-        rel.source(), ca.sur_terre(geom, couches.get(cfg.get("relief", {}).get("masque_terre")), p))
-    msgs.append("Emprise des calculs : %s" % lib)
-    if prov:
-        msgs.append("ATTENTION : l'AEPE n'est pas dessinée, l'emprise reste provisoire.")
-    if ca.appliquer_bornes_relief(rel, vmin, vmax):
-        msgs.append("Relief recalé : %d à %d m" % (round(vmin), round(vmax)))
-
     c = cfg.get("points_haut_bas")
     phb = couches.get(c["cle"]) if c else None
     if c and phb is not None:
@@ -101,9 +56,52 @@ def mettre_a_jour_calculs(projet=None):
         msgs.append("Points haut (%d m) et bas (%d m) : nouveau fichier %s (l'ancien est conservé)"
                     % (round(vmax), round(vmin), os.path.basename(nouveau)))
     elif c:
-        msgs.append("Couche « points haut et bas » absente du projet : recréez le projet pour l'ajouter.")
+        msgs.append("Couche « points haut et bas » absente du projet : « Compléter le projet » pour l'ajouter.")
+    return msgs
 
-    # villes traversées par au moins 4 branches et temps d'accès à la ZIP (dépendent de l'emprise d'étude)
+
+def mettre_a_jour_calculs(projet=None):
+    """Recalcule tout ce qui dépend des aires d'étude ; une partie impossible (couche absente) est signalée
+    et n'empêche pas les autres."""
+    p = projet or QgsProject.instance()
+    c = _contexte(p)
+    if isinstance(c, str):
+        return False, [c]
+    dc, cfg, conf, racine, couches = c
+    sc = QgsExpressionContextUtils.projectScope(p)
+    msgs = []
+    zipl = couches.get("zip")
+    zip_geom = QgsGeometry.unaryUnion([f.geometry() for f in zipl.getFeatures()]) if zipl else None
+    try:
+        tampon = float(str(sc.variable("epes_tampon_km") or "20").replace(",", "."))
+    except ValueError:
+        tampon = 20.0
+    e = cfg.get("emprise", {})
+    geom, lib, prov = ca.emprise_etude(p, couches.get(e.get("cle_aires")), zip_geom,
+                                       zipl.crs() if zipl else None, tampon, e.get("champ", "ae"), e.get("valeur", "AEPE"))
+    if geom is None:
+        return False, ["Emprise d'étude introuvable (ni AEPE ni ZIP)."]
+    msgs.append("Emprise des calculs : %s" % lib)
+    if prov:
+        msgs.append("ATTENTION : l'AEPE n'est pas dessinée, l'emprise reste provisoire.")
+
+    rel = couches.get(cfg.get("relief", {}).get("cle"))
+    if rel is None:
+        if cfg.get("relief"):
+            msgs.append("Relief (MNT) absent du projet : relief et points haut / bas non recalculés "
+                        "(téléchargez la donnée puis « Compléter le projet »).")
+    else:
+        from qgis.core import QgsRasterLayer
+        for l in p.mapLayers().values():
+            if isinstance(l, QgsRasterLayer) and l.source() == rel.source():
+                ca.masquer_nodata_couche(l)
+        vmin, vmax, pmin, pmax = ca.extremes_raster(
+            rel.source(), ca.sur_terre(geom, couches.get(cfg.get("relief", {}).get("masque_terre")), p))
+        if ca.appliquer_bornes_relief(rel, vmin, vmax):
+            msgs.append("Relief recalé : %d à %d m" % (round(vmin), round(vmax)))
+        msgs += _points_haut_bas(p, cfg, racine, couches, vmin, vmax, pmin, pmax)
+
+    # villes-carrefours et temps d'accès à la ZIP, étiquettes de routes (dépendent de l'emprise d'étude)
     rcfg = cfg.get("reseau", {})
     nd = couches.get(rcfg.get("noeuds", {}).get("cle"))
     routes = couches.get(rcfg.get("routes"))
@@ -121,11 +119,17 @@ def mettre_a_jour_calculs(projet=None):
         if etl is not None:
             base_e = os.path.splitext(os.path.normpath(os.path.join(racine, ce["vers"])))[0]
             nouveau_e = "%s_%s.gpkg" % (base_e, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
-        eti, villes, troncons = rs.calcul_complet(routes, couches.get(n.get("chefs_lieux")), couches.get(n.get("communes")),
-                                                  geom, z, racine, rcfg, p, msgs.append, nouveau, nouveau_e)
+        try:
+            eti, villes, troncons = rs.calcul_complet(routes, couches.get(n.get("chefs_lieux")),
+                                                      couches.get(n.get("communes")), geom, z, racine, rcfg, p,
+                                                      msgs.append, nouveau, nouveau_e)
+        except Exception as ex:          # n'empêche pas les statistiques
+            msgs.append("Analyse du réseau routier en échec (villes-carrefours, étiquettes de routes) : %s" % ex)
+            rcfg = None
+    if rcfg and nd is not None and routes is not None and zip_geom is not None:
         nd.setDataSource(nouveau, nd.name(), "ogr")
         QgsExpressionContextUtils.setProjectVariable(p, "epes_routes_eti", "|" + "|".join(eti) + "|")
-        msgs.append("Villes et temps d'accès : nouveau fichier %s (l'ancien est conservé)" % os.path.basename(nouveau))
+        msgs.append("Villes-carrefours et temps d'accès : nouveau fichier %s (l'ancien est conservé)" % os.path.basename(nouveau))
         if etl is not None:
             etl.setDataSource(nouveau_e, etl.name(), "ogr")
             msgs.append("Étiquettes de routes : nouveau fichier %s (l'ancien, et les « afficher » modifiés à la main, "
@@ -134,16 +138,20 @@ def mettre_a_jour_calculs(projet=None):
             msgs.append("Couche « Étiquettes de routes » absente (projet créé avant la 0.5.5) : les étiquettes restent "
                         "portées par les routes (champ ETI), mises à jour.")
     elif rcfg and nd is None:
-        msgs.append("Couche des villes (nœuds routiers) absente du projet : recréez le projet pour l'ajouter.")
+        msgs.append("Couche des villes (nœuds routiers) absente du projet : « Compléter le projet » pour l'ajouter.")
+    elif rcfg and (routes is None or zip_geom is None):
+        msgs.append("Routes ou ZIP absentes du projet : villes-carrefours et étiquettes de routes non recalculées.")
 
     # statistiques par aire d'étude (ZVI, monuments historiques, sites) : nouveau fichier daté
     if cfg.get("stats_aires"):
         msgs += _statistiques(p, dc, cfg, racine, couches)[1]
+        msgs.append("Tableaux des mises en page rafraîchis : %d." % _rafraichir_mises_en_page(p))
+    else:
+        _rafraichir_mises_en_page(p)
 
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_calculs", lib)
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_provisoire", "1" if prov else "0")
     msgs.append(_limiter_etiquettes(p, cfg, couches))
-    _rafraichir_mises_en_page(p)
     p.setDirty(True)
     msgs.append("Pensez à enregistrer le projet. Les emprises des cartes suivent l'AEPE automatiquement.")
     return True, msgs
@@ -280,7 +288,8 @@ def _statistiques(p, dc, cfg, racine, couches):
             return False, ["Statistiques calculées (%s) mais couche impossible à ajouter au projet." % os.path.basename(nouveau)]
         msgs.append("Couche « %s » ajoutée au projet (%d mise(s) en page rebranchée(s))." % (stl.name(), n))
     stl.reload()
-    msgs.insert(0, "Statistiques par aire : %s (nouveau fichier %s, l'ancien est conservé)" % (st.resume(L), os.path.basename(nouveau)))
+    msgs.insert(0, "Statistiques par aire : %s (nouveau fichier %s, l'ancien est conservé)" % (
+        st.resume(L) or "aucun indicateur (ZVI, monuments historiques et sites absents du projet)", os.path.basename(nouveau)))
     return True, msgs
 
 

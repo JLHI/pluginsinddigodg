@@ -329,7 +329,7 @@ class Assembleur:
             self.r.info("Relief sur %s%s : %d à %d m" % (lib, " (provisoire)" if prov else "", round(vmin), round(vmax)))
             if prov:
                 self.r.alertes.append("Calculs du relief sur une emprise PROVISOIRE (%s) : l'AEPE n'est pas "
-                                      "encore dessinée. Après saisie : EPES › Mettre à jour les calculs." % lib)
+                                      "encore dessinée. Après saisie : EPES › Mettre à jour le projet ouvert › Recalculer avec les aires d'étude." % lib)
         except Exception as e:
             self.r.alertes.append("Calcul du relief impossible : %s" % e)
             self.calc = False

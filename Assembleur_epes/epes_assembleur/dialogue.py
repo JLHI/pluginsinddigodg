@@ -212,10 +212,10 @@ class DialogueGeneration(QDialog):
         for txt, fonction, aide in (
                 ("Compléter le projet", "completer_projet",
                  "Ajoute les couches dont la donnée est arrivée après la création, avec leurs calculs."),
-                ("Après saisie des aires d'étude", "mettre_a_jour_calculs",
-                 "Relief, points haut / bas, villes, étiquettes, statistiques ; étiquettes limitées aux aires."),
-                ("Statistiques par aire d'étude", "mettre_a_jour_statistiques",
-                 "Tableaux 2-3-06 et 2-3-07 (ZVI, monuments historiques, sites)."),
+                ("Recalculer avec les aires d'étude", "mettre_a_jour_calculs",
+                 "À lancer après saisie ou modification des aires : relief, points haut / bas, villes-carrefours "
+                 "et temps d'accès, étiquettes de routes, statistiques par aire (tableaux 2-3-06 et 2-3-07) ; "
+                 "étiquettes limitées aux aires."),
                 ("Labels des communes", "actualiser_labels_communes",
                  "Tableau de la carte 2-3-05 (listes de référence et Atlas des patrimoines).")):
             b = QPushButton(txt)
@@ -282,7 +282,7 @@ class DialogueGeneration(QDialog):
         from . import mise_a_jour
         self.journal.clear()
         self.log("%s…" % {"completer_projet": "Complétion du projet",
-                          "mettre_a_jour_calculs": "Mise à jour après saisie des aires d'étude",
+                          "mettre_a_jour_calculs": "Recalcul avec les aires d'étude",
                           "mettre_a_jour_statistiques": "Statistiques par aire d'étude",
                           "actualiser_labels_communes": "Labels des communes"}.get(fonction, fonction))
         self._occupe(True)

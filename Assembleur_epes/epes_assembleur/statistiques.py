@@ -10,7 +10,7 @@ indicateurs :
     mh_type    par catégorie (« architecture religieuse »…) : nombre, part du total, part classés
     sites      nombre de sites classés ou inscrits recoupant l'aire, part_classes = % classés
 Les aires sont entières (AEPE contient AEPR, qui contient AEPI). Calcul refait à la création et par
-« Mettre à jour les calculs » (nouveau fichier daté, l'ancien est conservé).
+« Recalculer avec les aires d'étude » (nouveau fichier daté, l'ancien est conservé).
 """
 import datetime
 import os

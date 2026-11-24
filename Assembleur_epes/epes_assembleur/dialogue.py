@@ -8,7 +8,7 @@ from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QToolButton, QVBoxLayout,
+    QProgressBar, QPushButton, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsMapLayerProxyModel, QgsProject,
@@ -32,10 +32,10 @@ def lire_distance(txt):
 
 
 class DialogueGeneration(QDialog):
-    def __init__(self, iface, parent=None):
+    def __init__(self, iface, parent=None, onglet=0):
         super().__init__(parent)
         self.iface = iface
-        self.setWindowTitle("EPES – Créer un projet de mission")
+        self.setWindowTitle("EPES – Projets de mission")
         self.setMinimumWidth(680)
         self.reglages = QSettings()
         self.extraction = None
@@ -46,10 +46,20 @@ class DialogueGeneration(QDialog):
         self._zip_change()
         for m in ex.identifiants_manquants():
             self.log("Info extracteur : " + m)
+        self.onglets.setCurrentIndex(onglet)
+        self._onglet_change(onglet)
 
     # ------------------------------------------------------------- interface
     def _construire(self):
-        lay = QVBoxLayout(self)
+        racine_lay = QVBoxLayout(self)
+        self.onglets = QTabWidget()
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(4, 4, 4, 4)
+        self.onglets.addTab(page, "Créer un projet")
+        self.onglets.addTab(self._construire_maj(), "Mettre à jour le projet ouvert")
+        self.onglets.currentChanged.connect(self._onglet_change)
+        racine_lay.addWidget(self.onglets)
 
         g1 = QGroupBox("Entrée")
         f1 = QFormLayout(g1)
@@ -128,6 +138,7 @@ class DialogueGeneration(QDialog):
         note.setWordWrap(True)
         note.setStyleSheet("color: #555;")
         lay.addWidget(note)
+        lay = racine_lay          # barre de progression, journal et boutons communs aux deux onglets
 
         self.barre = QProgressBar()
         self.barre.setRange(0, 1)
@@ -155,6 +166,153 @@ class DialogueGeneration(QDialog):
         self.bt_go.clicked.connect(self.generer)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    # ------------------------------------------------- onglet « Mettre à jour »
+    def _construire_maj(self):
+        page = QWidget()
+        v = QVBoxLayout(page)
+        v.setContentsMargins(4, 4, 4, 4)
+        g = QGroupBox("Projet ouvert")
+        f = QFormLayout(g)
+        self.lb_projet, self.lb_modele, self.lb_racine, self.lb_zip, self.lb_aires = (QLabel() for _ in range(5))
+        for w in (self.lb_projet, self.lb_modele, self.lb_racine, self.lb_zip, self.lb_aires):
+            w.setWordWrap(True)
+            w.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        f.addRow("Projet :", self.lb_projet)
+        f.addRow("Modèle :", self.lb_modele)
+        f.addRow("Dossier de mission :", self.lb_racine)
+        f.addRow("ZIP et périmètre :", self.lb_zip)
+        f.addRow("Aires d'étude :", self.lb_aires)
+        bt = QPushButton("Actualiser")
+        bt.clicked.connect(self._rafraichir_maj)
+        f.addRow("", bt)
+        v.addWidget(g)
+
+        g = QGroupBox("Données de la mission")
+        v2 = QVBoxLayout(g)
+        self.lst_etat = QListWidget()
+        self.lst_etat.setMinimumHeight(130)
+        v2.addWidget(self.lst_etat)
+        h = QHBoxLayout()
+        self.bt_dl_maj = QPushButton("Télécharger les données manquantes")
+        self.bt_dl_maj.setToolTip("Télécharge sur la ZIP + périmètre du projet les données du modèle encore absentes "
+                                  "du dossier de mission (ou en échec au dernier téléchargement). Rien n'est écrasé.")
+        self.bt_dl_maj.clicked.connect(self._telecharger_projet)
+        h.addWidget(self.bt_dl_maj)
+        self.ck_completer_apres = QCheckBox("puis compléter le projet")
+        self.ck_completer_apres.setChecked(True)
+        h.addWidget(self.ck_completer_apres)
+        h.addStretch(1)
+        v2.addLayout(h)
+        v.addWidget(g)
+
+        g = QGroupBox("Mettre à jour le projet")
+        grille = QFormLayout(g)
+        self.boutons_maj = []
+        for txt, fonction, aide in (
+                ("Compléter le projet", "completer_projet",
+                 "Ajoute les couches dont la donnée est arrivée après la création, avec leurs calculs."),
+                ("Après saisie des aires d'étude", "mettre_a_jour_calculs",
+                 "Relief, points haut / bas, villes, étiquettes, statistiques ; étiquettes limitées aux aires."),
+                ("Statistiques par aire d'étude", "mettre_a_jour_statistiques",
+                 "Tableaux 2-3-06 et 2-3-07 (ZVI, monuments historiques, sites)."),
+                ("Labels des communes", "actualiser_labels_communes",
+                 "Tableau de la carte 2-3-05 (listes de référence et Atlas des patrimoines).")):
+            b = QPushButton(txt)
+            b.setMinimumWidth(210)
+            b.setToolTip(aide)
+            b.clicked.connect(lambda _=False, fn=fonction: self._lancer_maj(fn))
+            l = QLabel(aide)
+            l.setWordWrap(True)
+            l.setStyleSheet("color: #555;")
+            grille.addRow(b, l)
+            self.boutons_maj.append(b)
+        note = QLabel("Chaque mise à jour écrit de nouveaux fichiers datés (les anciens restent dans le dossier). "
+                      "Enregistrez ensuite le projet.")
+        note.setWordWrap(True)
+        note.setStyleSheet("color: #555;")
+        grille.addRow(note)
+        v.addWidget(g)
+        v.addStretch(1)
+        return page
+
+    def _onglet_change(self, i):
+        creer = i == 0
+        self.bt_go.setVisible(creer)
+        self.bt_relancer.setVisible(creer)
+        if not creer:
+            self._rafraichir_maj()
+
+    def _rafraichir_maj(self):
+        from .mise_a_jour import etat_projet
+        self.etat_maj, err = etat_projet()
+        self.lst_etat.clear()
+        actif = self.etat_maj is not None
+        for b in self.boutons_maj + [self.bt_dl_maj]:
+            b.setEnabled(actif and not self.en_cours)
+        if not actif:
+            for w in (self.lb_modele, self.lb_racine, self.lb_zip, self.lb_aires):
+                w.setText("")
+            self.lb_projet.setText(err or "Aucun projet de mission EPES ouvert.")
+            return
+        e = self.etat_maj
+        self.lb_projet.setText(e["projet"])
+        txt = "%s – v%s" % (e["modele"], e["version_projet"] or "?")
+        if e["version_plugin"] and e["version_projet"] != e["version_plugin"]:
+            txt += "   (le plugin contient la v%s)" % e["version_plugin"]
+        self.lb_modele.setText(txt)
+        self.lb_racine.setText(e["racine"])
+        self.lb_zip.setText("%s + %s km" % (e["zip"].name() if e["zip"] else "ZIP introuvable", e["tampon_km"] or "?"))
+        self.lb_aires.setText("non dessinées" if not e["aires"] else
+                              "%d aire(s) ; emprise des calculs : %s%s" % (e["aires"], e["emprise"],
+                                                                          " (provisoire)" if e["provisoire"] else ""))
+        ordre = {"à": 0, "f": 1, "d": 2, "c": 3, "s": 4}
+        for nom, statut in sorted(e["couches"], key=lambda x: (ordre.get(x[1][0], 4), x[0])):
+            if statut == "dans le projet":
+                continue
+            it = QListWidgetItem("%s – %s" % (nom, statut))
+            if "à ajouter" in statut:
+                it.setForeground(Qt.darkGreen)
+            self.lst_etat.addItem(it)
+        n = sum(1 for _, s in e["couches"] if s == "dans le projet")
+        self.lst_etat.insertItem(0, QListWidgetItem("%d couche(s) du modèle dans le projet ; %d autre(s) ci-dessous"
+                                                    % (n, len(e["couches"]) - n)))
+
+    def _lancer_maj(self, fonction):
+        from . import mise_a_jour
+        self.journal.clear()
+        self.log("%s…" % {"completer_projet": "Complétion du projet",
+                          "mettre_a_jour_calculs": "Mise à jour après saisie des aires d'étude",
+                          "mettre_a_jour_statistiques": "Statistiques par aire d'étude",
+                          "actualiser_labels_communes": "Labels des communes"}.get(fonction, fonction))
+        self._occupe(True)
+        try:
+            ok, msgs = getattr(mise_a_jour, fonction)()
+        except Exception as e:
+            ok, msgs = False, ["Erreur : %s" % e]
+        finally:
+            self._occupe(False)
+        for m in msgs:
+            self.log(m)
+        if not ok:
+            QMessageBox.warning(self, "EPES", msgs[0] if msgs else "Mise à jour impossible.")
+        self._rafraichir_maj()
+
+    def _telecharger_projet(self):
+        e = getattr(self, "etat_maj", None)
+        if not e or e["zip"] is None:
+            return self._erreur("Projet de mission introuvable (ZIP absente).")
+        # l'onglet « Créer » sert de moteur : on y reporte la mission du projet ouvert
+        i = self.cb_modele.findData(e["dossier_modele"])
+        if i >= 0:
+            self.cb_modele.setCurrentIndex(i)
+        self.cb_zip.setLayer(e["zip"])
+        self.le_distance.setText(str(e["tampon_km"] or ""))
+        self.fw_racine.setFilePath(e["racine"])
+        self._marquer_presentes()
+        self.ck_remplacer.setChecked(False)
+        self.completer_apres = self.ck_completer_apres.isChecked()
+        self.telecharger_seulement()
 
     def lst_sources_actif(self, on):
         self.lst_sources.setEnabled(on)
@@ -308,6 +466,8 @@ class DialogueGeneration(QDialog):
                   self.lst_sources, self.ck_extraction):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
+        for b in getattr(self, "boutons_maj", []) + ([self.bt_dl_maj] if hasattr(self, "bt_dl_maj") else []):
+            b.setEnabled(not oui and getattr(self, "etat_maj", None) is not None)
         self.barre.setRange(0, 0 if oui else 1)
         if oui:
             self.setCursor(Qt.BusyCursor)
@@ -575,6 +735,11 @@ class DialogueGeneration(QDialog):
             self._assembler()
         else:
             self._occupe(False)
+            if getattr(self, "completer_apres", False):
+                self.completer_apres = False
+                self._lancer_maj("completer_projet")
+            elif self.onglets.currentIndex() == 1:
+                self._rafraichir_maj()
 
     def _controler_exhaustivite(self, racine):
         """Compare le nombre d'entités téléchargées au nombre annoncé par le serveur (WFS Géoplateforme)."""

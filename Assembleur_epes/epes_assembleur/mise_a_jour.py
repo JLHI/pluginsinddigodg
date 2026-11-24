@@ -351,3 +351,59 @@ def completer_projet(projet=None):
     """Bouton « Compléter le projet » (voir completer.py)."""
     from .completer import completer_projet as completer
     return completer(projet)
+
+
+def etat_projet(projet=None):
+    """État du projet de mission ouvert pour l'onglet « Mettre à jour » : modèle, versions, dossier de mission,
+    ZIP, emprise des calculs et situation de chaque couche du modèle. Retourne (dict, message d'erreur)."""
+    from qgis.core import QgsProject
+    p = projet or QgsProject.instance()
+    c = _contexte(p)
+    if isinstance(c, str):
+        return None, c
+    dc, cfg, conf, racine, couches = c
+    sc = QgsExpressionContextUtils.projectScope(p)
+    e = {"projet": p.absoluteFilePath(), "racine": racine, "modele": sc.variable("epes_modele"),
+         "dossier_modele": dc, "version_projet": sc.variable("epes_modele_version"),
+         "version_plugin": conf.get("variables", {}).get("epes_modele_version"),
+         "tampon_km": sc.variable("epes_tampon_km"), "emprise": sc.variable("epes_emprise_calculs") or "?",
+         "provisoire": str(sc.variable("epes_emprise_provisoire") or "0") == "1"}
+    zipl = couches.get("zip") or next((l for l in p.mapLayers().values()
+                                        if l.source() == sc.variable("epes_zip_source")), None)
+    e["zip"] = zipl
+    aires = couches.get(cfg.get("emprise", {}).get("cle_aires"))
+    e["aires"] = aires.featureCount() if aires is not None else None
+    from .completer import Completeur
+    lignes = []
+    if zipl is not None:
+        try:
+            tampon = float(str(e["tampon_km"] or "20").replace(",", "."))
+        except ValueError:
+            tampon = 20.0
+        cp = Completeur(p, dc, racine, zipl, tampon)
+        for ch in cp.couches:
+            cle, nom = ch["cle"], ch["nom"]
+            if ch["origine"].startswith("entrée") or ch.get("origine") == "gabarit":
+                continue
+            if cle in cp.deja:
+                statut = "dans le projet"
+            elif ch.get("hors_mission"):
+                statut = "source hors du dossier de mission"
+            else:
+                src, existe = cp._chemin_mission(ch)
+                for alt in cp.alternatives.get(cle, []):
+                    if os.path.exists(os.path.normpath(os.path.join(racine, alt.split("|")[0]))):
+                        existe = True
+                if ch.get("fournisseur") in ("wms", "xyz", "wfs", "arcgismapserver", "wcs"):
+                    statut = "flux web non chargé : à ajouter par Compléter"
+                elif existe:
+                    statut = "à ajouter (donnée présente) : Compléter"
+                elif cle in cp.cles_calculees:
+                    statut = "calculée par Compléter quand ses données sources sont présentes"
+                elif cle in cp.derivations:
+                    statut = "dérivée par Compléter quand sa donnée source est présente"
+                else:
+                    statut = "donnée absente du dossier (%s)" % ch["origine"].split(":")[0]
+            lignes.append((nom, statut))
+    e["couches"] = lignes
+    return e, None

@@ -424,7 +424,7 @@ class TelechargementMnt(QgsTask):
             vrt = None
             os.makedirs(os.path.dirname(self.cible), exist_ok=True)
             tmp = self.cible + ".part"
-            ds = gdal.Translate(tmp, os.path.join(dossier, "mnt.vrt"), format="GTiff", noData=NODATA_MNT,
+            ds = gdal.Translate(tmp, os.path.join(dossier, "mnt.vrt"), format="GTiff", noData=NODATA_MNT, outputSRS="EPSG:4326",
                                 creationOptions=["COMPRESS=DEFLATE", "TILED=YES", "BIGTIFF=IF_SAFER"])
             if ds is None:
                 raise IOError("assemblage GDAL impossible")

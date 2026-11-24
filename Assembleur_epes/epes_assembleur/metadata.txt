@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.7
+version=0.5.8
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.7 (24/11/2026) : monuments « Partiellement Classé » et « Partiellement Classé-Inscrit » comptés comme classés (2-3-06) ; BD TOPAGE (tronçons, plans d'eau) n'est plus cochée d'office pour le Paysage.
+changelog=0.5.8 (24/11/2026) : MNT avec « pas de donnée » non déclaré (ex. -99999 en mer, missions littorales) : relief, points haut et bas et courbes de niveau calculés sur les seules valeurs valides (la création restait bloquée sur les courbes de niveau) ; ces valeurs sont masquées à l'affichage (réglage du projet, fichier inchangé).
+  0.5.7 (24/11/2026) : monuments « Partiellement Classé » et « Partiellement Classé-Inscrit » comptés comme classés (2-3-06) ; BD TOPAGE (tronçons, plans d'eau) n'est plus cochée d'office pour le Paysage.
   0.5.6 (24/11/2026) : modèle v0.10 — étiquettes limitées aux entités situées dans les aires d'étude (toutes couches sauf départements) dès que les aires sont dessinées ; bouton « Aires d'étude » (barre EPES) qui met tout à jour après la saisie des aires et active cette limitation ; étiquettes de routes découpées sur les aires d'étude ; zones nécessitant l'avis du gestionnaire téléchargées depuis le WFS Géoplateforme ; picto Découvrir intégré au modèle.
   0.5.5 (24/11/2026) : modèle v0.9 — étiquettes de routes portées par la couche calculée « Étiquettes de routes » (une ligne par tronçon entre carrefours majeurs, étiquette au milieu du tronçon, doublons d'une même route à moins de 5 km masqués ; champ « afficher » modifiable à la main) ; recalculée par « Mettre à jour les calculs ».
   0.5.4 (24/11/2026) : modèle v0.8 — champs calculés ae, surface, densit_pop (Habiter) et ETI (étiquettes de routes) présents dans le modèle de conception lui-même, sans champ saisi à la main dans les données ; un champ réel de la donnée reste prioritaire sur le champ calculé.

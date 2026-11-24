@@ -175,6 +175,9 @@ fichier daté).
 
 ## Limites connues
 
+- MNT : une valeur inférieure à -500 m est considérée comme « pas de donnée » (le RGE ALTI code la mer
+  -99999 sans toujours le déclarer). Elle est ignorée dans les calculs et masquée à l'affichage.
+
 - Les fonds web (Géoplateforme, OSM…) exigent un accès réseau au moment de la génération.
 - Le contexte éolien DREAL (sources hors mission dans le modèle) n'est pas chargé : à intégrer à l'extracteur.
 - Cartes 2-3-12 et 2-3-13 : pas encore dans le modèle.

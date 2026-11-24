@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.10
+version=0.5.11
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.10 (24/11/2026) : Paysage éolien — relief à partir de la BD ALTI 25 m (WMS Géoplateforme, environ 1 700 px pour un périmètre de 20 km) à la place du RGE ALTI 5 m, qui n'est plus coché d'office (il reste disponible et sera utilisé si la BD ALTI est absente).
+changelog=0.5.11 (24/11/2026) : une donnée retirée des données cochées d'office (ex. RGE ALTI 5 m) n'est plus recochée parce qu'elle avait échoué au dernier téléchargement.
+  0.5.10 (24/11/2026) : Paysage éolien — relief à partir de la BD ALTI 25 m (WMS Géoplateforme, environ 1 700 px pour un périmètre de 20 km) à la place du RGE ALTI 5 m, qui n'est plus coché d'office (il reste disponible et sera utilisé si la BD ALTI est absente).
   0.5.9 (24/11/2026) : MNT RGE ALTI retéléchargé par tuiles de 2 000 px (3 essais par tuile) quand le téléchargement en une pièce échoue (HTTP 400 / 504 sur les grandes emprises), « pas de donnée » déclaré ; mode test : un raster est mis de côté puis remis en place si le nouveau téléchargement échoue (il était supprimé).
   0.5.8 (24/11/2026) : MNT avec « pas de donnée » non déclaré (ex. -99999 en mer, missions littorales) : relief, points haut et bas et courbes de niveau calculés sur les seules valeurs valides (la création restait bloquée sur les courbes de niveau) ; ces valeurs sont masquées à l'affichage (réglage du projet, fichier inchangé).
   0.5.7 (24/11/2026) : monuments « Partiellement Classé » et « Partiellement Classé-Inscrit » comptés comme classés (2-3-06) ; BD TOPAGE (tronçons, plans d'eau) n'est plus cochée d'office pour le Paysage.

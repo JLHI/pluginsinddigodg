@@ -133,8 +133,8 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
 Table `4-DATA VECTEUR/Paysage/stats_aires.gpkg` (une ligne par aire et par indicateur) : part de ZVI par aire,
 nombre de monuments historiques par type et part classée, nombre de sites classés / inscrits. Aires entières
 (l'AEPE contient l'AEPR et l'AEPI). Calculée à la création si les aires d'étude existent (sinon table vide,
-signalée dans le rapport), puis par le bouton **Stats aires** ou « Mettre à jour les calculs » (nouveau fichier daté). Monument « classé » = protection « Classé » (règle de
-l'ancien tableau ; les « partiellement classés » ne sont pas comptés, paramètre `valeurs_classe`).
+signalée dans le rapport), puis par le bouton **Stats aires** ou « Mettre à jour les calculs » (nouveau fichier daté). Monument « classé » = protection « Classé », « Classé-Inscrit », « Partiellement Classé » ou
+« Partiellement Classé-Inscrit » (décision du 24/11/2026, paramètre `valeurs_classe`).
 
 ### Labels des communes (2-3-05)
 

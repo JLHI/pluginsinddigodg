@@ -23,6 +23,24 @@ from . import calculs as ca
 DOSSIER_MODELES = os.path.join(os.path.dirname(__file__), "modeles")
 
 
+def _couches_par_cle(p, dc):
+    """Couches du projet par clé du modèle. Projets générés : propriété epes_cle. Modèle de conception ou
+    projet sans cette propriété : repli sur le nom de couche déclaré dans couches.json (s'il est unique)."""
+    couches = {l.customProperty("epes_cle"): l for l in p.mapLayers().values() if l.customProperty("epes_cle")}
+    try:
+        with open(os.path.join(dc, "couches.json"), encoding="utf-8") as f:
+            decl = json.load(f)
+    except OSError:
+        return couches
+    par_nom = {}
+    for l in p.mapLayers().values():
+        par_nom.setdefault(l.name(), []).append(l)
+    for c in decl:
+        if c["cle"] not in couches and len(par_nom.get(c["nom"], [])) == 1:
+            couches[c["cle"]] = par_nom[c["nom"]][0]
+    return couches
+
+
 def mettre_a_jour_calculs(projet=None):
     p = projet or QgsProject.instance()
     sc = QgsExpressionContextUtils.projectScope(p)
@@ -43,7 +61,7 @@ def mettre_a_jour_calculs(projet=None):
     for _ in conf.get("dossier_projet", "").strip("/").split("/"):
         racine = os.path.dirname(racine)
 
-    couches = {l.customProperty("epes_cle"): l for l in p.mapLayers().values() if l.customProperty("epes_cle")}
+    couches = _couches_par_cle(p, dc)
     msgs = []
     rel = couches.get(cfg.get("relief", {}).get("cle"))
     if rel is None:
@@ -130,8 +148,7 @@ def _contexte(p):
     racine = os.path.dirname(p.absoluteFilePath())
     for _ in conf.get("dossier_projet", "").strip("/").split("/"):
         racine = os.path.dirname(racine)
-    couches = {l.customProperty("epes_cle"): l for l in p.mapLayers().values() if l.customProperty("epes_cle")}
-    return dc, cfg, conf, racine, couches
+    return dc, cfg, conf, racine, _couches_par_cle(p, dc)
 
 
 def _date():

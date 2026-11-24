@@ -1,13 +1,13 @@
-# EPES – Création de projet de mission (prototype 0.5.0)
+# EPES – Création de projet de mission (prototype 0.5.1)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
-**Paysage éolien – état initial v0.1** (cartes 2-3-01 à 2-3-11).
+**Paysage éolien – état initial v0.5** (cartes 2-3-01 à 2-3-11).
 
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.5.0.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.5.1.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -125,12 +125,13 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
 - Une donnée absente n'est pas inventée : la couche n'est pas chargée et figure dans le rapport.
 - Le projet courant est fermé sans enregistrement (confirmation demandée s'il a été modifié).
 
-## Limites connues (v0.2)
+## Limites connues
 
 - Les fonds web (Géoplateforme, OSM…) exigent un accès réseau au moment de la génération.
 - Le contexte éolien DREAL (sources hors mission dans le modèle) n'est pas chargé : à intégrer à l'extracteur.
 - Cartes 2-3-12 et 2-3-13 : pas encore dans le modèle.
-- Habiter (2-3-03) : les textes « Population », « Vendée : 104 hab/km2 », « Deux-Sèvres : 63 hab/km2 »
-  du cartouche sont encore écrits en dur (valeurs de Largeasse) ; idem pour les noms de départements
-  « Vendée » / « Deux-Sèvres » posés sur les cartes.
+- Habiter (2-3-03) : la population totale est calculée (chefs-lieux situés dans l'AEPE). Les densités
+  départementales (« Vendée : 104 hab/km2 », « Deux-Sèvres : 63 hab/km2 ») sont des valeurs générales
+  saisies à la main à chaque mission ; les noms de départements « Vendée » / « Deux-Sèvres » posés sur
+  les cartes sont encore ceux de Largeasse.
 - Pas encore de bouton « Mettre à jour depuis le modèle ».

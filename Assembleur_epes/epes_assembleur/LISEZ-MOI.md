@@ -39,6 +39,15 @@ Hors mode test, la règle reste : une donnée présente n'est jamais écrasée.
 Depuis la 0.5.9, un raster (.tif, ex. MNT) est d'abord **mis de côté** (`.ancien_<date>`) ; si le nouveau
 téléchargement échoue, l'ancien fichier est remis en place.
 
+### Relief du Paysage éolien : BD ALTI 25 m
+
+Depuis la 0.5.10, le relief (2-3-01 : analyse thématique, points haut et bas, courbes de niveau) utilise
+la **BD ALTI 25 m** (`3-DATA RASTER/ign_bdalti_25m.tif`, WMS Géoplateforme `ELEVATION.ELEVATIONGRIDCOVERAGE`,
+environ 1 700 × 1 700 px pour ZIP + 20 km). Le RGE ALTI 5 m n'est plus coché d'office (`a_decocher`) mais
+reste disponible : il est utilisé si la BD ALTI est absente, et servira à d'autres thématiques sur de plus
+petites emprises. Si le service ne connaît pas le nom de couche BD ALTI, le plugin bascule sur la couche RGE
+ALTI rééchantillonnée à 25 m et l'indique dans le journal.
+
 ### MNT RGE ALTI 5 m sur les grandes emprises
 
 Le service IGN refuse les très grandes images (HTTP 400) et dépasse souvent son délai sur les demi-emprises

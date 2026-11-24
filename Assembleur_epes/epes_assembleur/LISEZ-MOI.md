@@ -107,6 +107,12 @@ projet déjà créé viendra avec la fonction de mise à jour).
   l'étiquette » + variable `@epes_etiquettes_aires`). Si les aires ne sont pas dessinées à la création, toutes
   les étiquettes restent affichées (signalé dans le rapport) : lancer **Aires d'étude** après la saisie.
 - **Barre d'outils EPES** (aussi dans le menu EPES) :
+  - **Compléter** = *Compléter le projet* : après un téléchargement ou un dépôt de données fait **après** la
+    création (ex. MNT, Atlas des patrimoines, CLC), ajoute au projet ouvert les couches du modèle dont la
+    donnée est maintenant présente : style, groupe et position dans l'arbre, jointures, thèmes des cartes,
+    légendes et tableaux des mises en page, puis les calculs qui en dépendent (relief, points haut et bas,
+    courbes de niveau…). Les couches déjà présentes et les mises en page retouchées ne sont pas modifiées ;
+    plus besoin de recréer le projet. Le rapport liste les couches ajoutées et celles qui manquent encore.
   - **Aires d'étude** = *Mettre à jour après saisie des aires d'étude* : relief, points haut et bas, villes
     et temps d'accès, étiquettes de routes (découpées sur les aires), statistiques, et limitation des
     étiquettes aux aires d'étude ;

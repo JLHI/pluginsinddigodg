@@ -433,6 +433,9 @@ class DialogueGeneration(QDialog):
         tables = [s["def"] for s in selection if s["groupe"] == "Tables"]
         sources = [s for s in selection if s["groupe"] != "Tables"]
 
+        for s in ex.resoudre_noms_wfs(sources, self.log):
+            sources.remove(s)
+            self.log("   %s : non téléchargée (nom de couche WFS à vérifier dans extraction.json)" % s["nom"])
         lots = ex.lots(sources)
         self.delai_reseau = ex.regler_delai_reseau()
         self.bbox_extraction = ex.emprise_extraction(zip_src, self.zip_prov, km)

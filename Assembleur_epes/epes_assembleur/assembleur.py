@@ -106,9 +106,12 @@ class Assembleur:
         self.calc = None
         chemin_e = os.path.join(self.dc, "extraction.json")
         self.alternatives = {}
+        self.champs_attendus = {}
         if os.path.exists(chemin_e):
             with open(chemin_e, encoding="utf-8") as f:
-                self.alternatives = json.load(f).get("sources_alternatives", {})
+                _e = json.load(f)
+                self.alternatives = _e.get("sources_alternatives", {})
+                self.champs_attendus = _e.get("champs_attendus", {})
         chemin_d = os.path.join(self.dc, "derivations.json")
         self.derivations = {}
         if os.path.exists(chemin_d):
@@ -148,6 +151,7 @@ class Assembleur:
         self.themes()
         self.variables()
         self.limiter_etiquettes()
+        self.controler_champs()
         self.mises_en_page()
         self.controle_couverture()
         return self.r
@@ -506,6 +510,17 @@ class Assembleur:
                 if not lyr.addJoin(info):
                     self.r.alertes.append("Jointure de %s sur %s refusée" % (c["nom"], cible.name()))
 
+    def controler_champs(self):
+        """Champs dont dépend le style (ex. « zonage » des zones nécessitant l'avis du gestionnaire)."""
+        for cle, champs in self.champs_attendus.items():
+            lyr = self.objets.get(cle)
+            if lyr is None or not hasattr(lyr, "fields"):
+                continue
+            manquants = [c for c in champs if lyr.fields().lookupField(c) < 0]
+            if manquants:
+                self.r.alertes.append("%s : champ(s) %s absent(s) de la donnée, le style ne s'appliquera pas ; "
+                                      "champs disponibles : %s" % (lyr.name(), ", ".join(manquants),
+                                                                   ", ".join(lyr.fields().names())))
 
     def limiter_etiquettes(self):
         """Étiquettes limitées aux aires d'étude (règle EPES, sauf départements) si elles sont dessinées."""

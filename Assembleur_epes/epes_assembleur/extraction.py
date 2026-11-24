@@ -220,6 +220,48 @@ def emprise_extraction(zip_couche_source, zip_prov, km):
     return make_buffer_lambert(QgsGeometry.unaryUnion(geoms), z.crs(), km * 1000.0).boundingBox()
 
 
+def resoudre_noms_wfs(sources, journal=print):
+    """Sources WFS déclarées avec un nom de couche sans espace de noms (« *:nom_couche ») : le nom complet
+    (ex. « prefixe:nom_couche ») est lu dans le GetCapabilities du service, une fois, puis mémorisé dans les
+    réglages QGIS. Retourne la liste des sources non résolues (à retirer du téléchargement)."""
+    import re
+    from qgis.core import QgsBlockingNetworkRequest, QgsSettings
+    from qgis.PyQt.QtCore import QUrl
+    from qgis.PyQt.QtNetwork import QNetworkRequest
+    caps, echecs = {}, []
+    for s in sources:
+        conn = source_config(s).get("conn", {})
+        tn = conn.get("typename", "")
+        if not tn.startswith("*:"):
+            continue
+        nom, base = tn[2:], conn["base_url"].split("?")[0]
+        cle = "epes/wfs_noms/%s/%s" % (base, nom)
+        connu = QgsSettings().value(cle, "")
+        if not connu:
+            if base not in caps:
+                journal("Recherche du nom complet de la couche WFS %s (GetCapabilities %s)…" % (nom, base))
+                req = QgsBlockingNetworkRequest()
+                url = base + "?SERVICE=WFS&REQUEST=GetCapabilities&VERSION=2.0.0"
+                if req.get(QNetworkRequest(QUrl(url))) != QgsBlockingNetworkRequest.NoError:
+                    caps[base] = None
+                    journal("   GetCapabilities en échec : %s" % req.errorMessage())
+                else:
+                    caps[base] = bytes(req.reply().content()).decode("utf-8", "replace")
+            txt = caps.get(base) or ""
+            noms = re.findall(r"<(?:\w+:)?Name>\s*([^<\s]*:%s)\s*</(?:\w+:)?Name>" % re.escape(nom), txt)
+            if len(set(noms)) == 1:
+                connu = noms[0]
+                QgsSettings().setValue(cle, connu)
+            else:
+                echecs.append(s)
+                journal("   %s : %s" % (nom, "plusieurs couches trouvées : %s" % sorted(set(noms)) if noms
+                                     else "couche introuvable dans le service"))
+                continue
+        conn["typename"] = connu
+        journal("   %s → %s" % (nom, connu))
+    return echecs
+
+
 def nombre_attendu_wfs(s, bbox_2154):
     """Nombre d'entités annoncé par le serveur (RESULTTYPE=hits) sur l'emprise de l'extracteur."""
     from qgis.core import (QgsBlockingNetworkRequest, QgsCoordinateReferenceSystem,

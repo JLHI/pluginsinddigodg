@@ -13,6 +13,7 @@ import shutil
 from qgis.PyQt.QtXml import QDomDocument
 from qgis.PyQt.QtCore import QVariant
 from qgis.core import (
+    QgsFields,
     QgsField,
     QgsFeature, QgsVectorFileWriter, QgsWkbTypes,
     Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils,
@@ -419,9 +420,9 @@ class Assembleur:
         if self.routes_eti is not None:
             for cle in cfg.get("couches_etiquettes", []):
                 lyr = self.objets.get(cle)
-                if lyr is not None and "ETI" not in lyr.fields().names():
-                    lyr.addExpressionField("if(strpos(@epes_routes_eti, '|' || \"cleabs\" || '|') > 0, 1, 0)",
-                                           QgsField("ETI", QVariant.Int))
+                if lyr is not None:
+                    self._champ_virtuel(lyr, "ETI", "if(strpos(@epes_routes_eti, '|' || \"cleabs\" || '|') > 0, 1, 0)",
+                                        QVariant.Int)
         # catégories construites à partir des données (ex. liste des GR / GRP dans la légende)
         for cle, c in self.cfg_calculs.get("categories_depuis_donnees", {}).items():
             lyr = self.objets.get(cle)
@@ -491,11 +492,22 @@ class Assembleur:
             if lyr is None:
                 continue
             for ch in champs:
-                if ch["nom"] in lyr.fields().names():
-                    continue
-                lyr.addExpressionField(self.jetons(ch["expression"]),
-                                       QgsField(ch["nom"], types.get(ch.get("type"), QVariant.String)))
-                self.r.info("Champ calculé « %s » ajouté à %s" % (ch["nom"], lyr.name()))
+                if self._champ_virtuel(lyr, ch["nom"], self.jetons(ch["expression"]), types.get(ch.get("type"), QVariant.String)):
+                    self.r.info("Champ calculé « %s » ajouté à %s" % (ch["nom"], lyr.name()))
+
+    @staticmethod
+    def _champ_virtuel(lyr, nom, expression, qtype):
+        """Champ virtuel `nom`. Un champ réel de la donnée (ex. saisi à la main) est toujours conservé ;
+        un champ virtuel apporté par le style du modèle reçoit l'expression de référence (calculs.json).
+        Retourne True si le champ virtuel est en place."""
+        idx = lyr.fields().lookupField(nom)
+        if idx >= 0 and lyr.fields().fieldOrigin(idx) != QgsFields.OriginExpression:
+            return False
+        if idx >= 0:
+            lyr.updateExpressionField(idx, expression)
+        else:
+            lyr.addExpressionField(expression, QgsField(nom, qtype))
+        return True
 
     def construire_arbre(self):
         racine = self.p.layerTreeRoot()

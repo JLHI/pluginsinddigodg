@@ -346,10 +346,13 @@ class Assembleur:
                     else:
                         res = self._stats(cfg, vers)
                         if res is None:
-                            self.r.absentes.append((c["nom"], "aires d'étude non dessinées : à calculer après saisie "
-                                                    "(EPES › Mettre à jour les calculs)", "calcul"))
-                            continue
-                        self.r.info("Statistiques par aire d'étude calculées : %s" % res)
+                            # table vide mais présente : les tableaux des mises en page y sont branchés et
+                            # le bouton « Mettre à jour les statistiques » la remplira une fois les aires dessinées
+                            st.ecrire([], vers, "AEPE", self.p)
+                            self.r.alertes.append("%s : aires d'étude non dessinées, table vide créée ; à calculer après "
+                                                  "saisie (EPES › Mettre à jour les statistiques par aire d'étude)" % c["nom"])
+                        else:
+                            self.r.info("Statistiques par aire d'étude calculées : %s" % res)
                     self._ajouter(c, vers, "ogr")
                 except Exception as e:
                     self.r.alertes.append("%s : calcul en échec (%s)" % (c["nom"], e))

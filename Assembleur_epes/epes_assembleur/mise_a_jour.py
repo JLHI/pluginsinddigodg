@@ -82,7 +82,8 @@ def mettre_a_jour_calculs(projet=None):
     for l in p.mapLayers().values():
         if isinstance(l, QgsRasterLayer) and l.source() == rel.source():
             ca.masquer_nodata_couche(l)
-    vmin, vmax, pmin, pmax = ca.extremes_raster(rel.source(), geom)
+    vmin, vmax, pmin, pmax = ca.extremes_raster(
+        rel.source(), ca.sur_terre(geom, couches.get(cfg.get("relief", {}).get("masque_terre")), p))
     msgs.append("Emprise des calculs : %s" % lib)
     if prov:
         msgs.append("ATTENTION : l'AEPE n'est pas dessinée, l'emprise reste provisoire.")

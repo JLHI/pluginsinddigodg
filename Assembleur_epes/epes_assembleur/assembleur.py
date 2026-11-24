@@ -323,7 +323,8 @@ class Assembleur:
             self.calc = False
             return False
         try:
-            vmin, vmax, pmin, pmax = ca.extremes_raster(rel.source(), geom)
+            terre = self.objets.get(self.cfg_calculs.get("relief", {}).get("masque_terre", ""))
+            vmin, vmax, pmin, pmax = ca.extremes_raster(rel.source(), ca.sur_terre(geom, terre, self.p))
             self.calc = (vmin, vmax, pmin, pmax, lib, prov)
             self.r.info("Relief sur %s%s : %d à %d m" % (lib, " (provisoire)" if prov else "", round(vmin), round(vmax)))
             if prov:

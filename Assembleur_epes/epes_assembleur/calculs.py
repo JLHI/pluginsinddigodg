@@ -85,6 +85,27 @@ def masquer_nodata_couche(couche):
     return True
 
 
+def sur_terre(geom_l93, couche_communes, projet=None):
+    """Emprise limitée aux terres (union des communes) : sur le littoral, le point bas et les bornes du relief
+    ne doivent pas tomber en mer. Retourne l'emprise d'origine si les communes manquent."""
+    if couche_communes is None or geom_l93 is None:
+        return geom_l93
+    tr = QgsCoordinateTransform(couche_communes.crs(), L93, projet or QgsProject.instance())
+    rect = geom_l93.boundingBox()
+    gs = []
+    for f in couche_communes.getFeatures():
+        if not f.hasGeometry():
+            continue
+        g = QgsGeometry(f.geometry())
+        g.transform(tr)
+        if g.boundingBox().intersects(rect):
+            gs.append(g)
+    if not gs:
+        return geom_l93
+    inter = geom_l93.intersection(QgsGeometry.unaryUnion(gs))
+    return inter if inter and not inter.isEmpty() and inter.area() > 0 else geom_l93
+
+
 def extremes_raster(chemin_raster, geom_l93):
     """Min et max du MNT dans l'emprise, avec leur position (x, y en L93). Lecture par bandes de lignes."""
     ds = gdal.Open(chemin_raster)

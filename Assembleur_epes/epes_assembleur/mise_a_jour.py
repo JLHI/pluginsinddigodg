@@ -109,11 +109,24 @@ def mettre_a_jour_calculs(projet=None):
         base = os.path.splitext(os.path.normpath(os.path.join(racine, rcfg["noeuds"]["vers"])))[0]
         nouveau = "%s_%s.gpkg" % (base, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
         n = rcfg["noeuds"]
-        eti, villes = rs.calcul_complet(routes, couches.get(n.get("chefs_lieux")), couches.get(n.get("communes")),
-                                        geom, z, racine, rcfg, p, msgs.append, nouveau)
+        ce = rcfg.get("etiquettes")
+        etl = couches.get(ce["cle"]) if ce else None
+        nouveau_e = None
+        if etl is not None:
+            base_e = os.path.splitext(os.path.normpath(os.path.join(racine, ce["vers"])))[0]
+            nouveau_e = "%s_%s.gpkg" % (base_e, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
+        eti, villes, troncons = rs.calcul_complet(routes, couches.get(n.get("chefs_lieux")), couches.get(n.get("communes")),
+                                                  geom, z, racine, rcfg, p, msgs.append, nouveau, nouveau_e)
         nd.setDataSource(nouveau, nd.name(), "ogr")
         QgsExpressionContextUtils.setProjectVariable(p, "epes_routes_eti", "|" + "|".join(eti) + "|")
         msgs.append("Villes et temps d'accès : nouveau fichier %s (l'ancien est conservé)" % os.path.basename(nouveau))
+        if etl is not None:
+            etl.setDataSource(nouveau_e, etl.name(), "ogr")
+            msgs.append("Étiquettes de routes : nouveau fichier %s (l'ancien, et les « afficher » modifiés à la main, "
+                        "sont conservés dans l'ancien fichier)" % os.path.basename(nouveau_e))
+        elif ce:
+            msgs.append("Couche « Étiquettes de routes » absente (projet créé avant la 0.5.5) : les étiquettes restent "
+                        "portées par les routes (champ ETI), mises à jour.")
     elif rcfg and nd is None:
         msgs.append("Couche des villes (nœuds routiers) absente du projet : recréez le projet pour l'ajouter.")
 

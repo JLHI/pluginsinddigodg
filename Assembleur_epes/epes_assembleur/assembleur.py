@@ -99,6 +99,9 @@ class Assembleur:
                                if k in self.cfg_calculs}
         if "noeuds" in self.cfg_calculs.get("reseau", {}):
             self.cles_calculees[self.cfg_calculs["reseau"]["noeuds"]["cle"]] = "noeuds"
+        if "etiquettes" in self.cfg_calculs.get("reseau", {}):
+            self.cles_calculees[self.cfg_calculs["reseau"]["etiquettes"]["cle"]] = "etiquettes"
+        self.res_reseau = None
         self.routes_eti = None
         self.calc = None
         chemin_e = os.path.join(self.dc, "extraction.json")
@@ -330,8 +333,16 @@ class Assembleur:
         rel = self.objets.get(self.cfg_calculs.get("relief", {}).get("cle", ""))
         for c in differees:
             quoi = self.cles_calculees[c["cle"]]
-            cfg = self.cfg_calculs["reseau"]["noeuds"] if quoi == "noeuds" else self.cfg_calculs[quoi]
+            cfg = self.cfg_calculs["reseau"][quoi] if quoi in ("noeuds", "etiquettes") else self.cfg_calculs[quoi]
             vers = os.path.normpath(os.path.join(self.racine, cfg["vers"]))
+            if quoi == "etiquettes":
+                if os.path.exists(vers) and not self.recalculer:
+                    self.r.alertes.append("%s : fichier calculé existant conservé (%s)" % (c["nom"], cfg["vers"]))
+                elif not self.calcul_reseau(dest_etiquettes=vers):
+                    self.r.absentes.append((c["nom"], "calcul impossible (routes absentes)", "calcul"))
+                    continue
+                self._ajouter(c, vers, "ogr")
+                continue
             if quoi == "noeuds":
                 if os.path.exists(vers) and not self.recalculer:
                     self.r.alertes.append("%s : fichier calculé existant conservé (%s)" % (c["nom"], cfg["vers"]))
@@ -378,7 +389,7 @@ class Assembleur:
             except Exception as e:
                 self.r.alertes.append("%s : calcul en échec (%s)" % (c["nom"], e))
 
-    def calcul_reseau(self, dest_noeuds=None):
+    def calcul_reseau(self, dest_noeuds=None, dest_etiquettes=None):
         """Carrefours, tronçons à étiqueter et villes / trajets (carte Parcourir)."""
         cfg = self.cfg_calculs.get("reseau")
         if not cfg:
@@ -390,18 +401,29 @@ class Assembleur:
         z = QgsGeometry(self.zip_geom)
         z.transform(QgsCoordinateTransform(self.zip_crs, QgsCoordinateReferenceSystem("EPSG:2154"), self.p))
         n = cfg.get("noeuds", {})
-        try:
-            eti, villes = rs.calcul_complet(routes, self.objets.get(n.get("chefs_lieux", "")),
-                                            self.objets.get(n.get("communes", "")), geom, z, self.racine, cfg,
-                                            self.p, self.r.info, dest_noeuds)
-        except Exception as e:
-            self.r.alertes.append("Analyse du réseau routier en échec : %s" % e)
+        if self.res_reseau is None:            # un seul calcul du réseau pour toutes les sorties
+            try:
+                self.res_reseau = rs.calcul_complet(routes, self.objets.get(n.get("chefs_lieux", "")),
+                                                    self.objets.get(n.get("communes", "")), geom, z, self.racine, cfg,
+                                                    self.p, self.r.info)
+            except Exception as e:
+                self.r.alertes.append("Analyse du réseau routier en échec : %s" % e)
+                self.res_reseau = False
+        if not self.res_reseau:
             return False
+        eti, villes, troncons = self.res_reseau
         self.routes_eti = "|" + "|".join(eti) + "|"
-        if dest_noeuds:
-            self.r.info("Villes et temps d'accès à la ZIP calculés sur %s%s" % (lib, " (provisoire)" if prov else ""))
-            if not villes:
-                self.r.alertes.append("Aucune ville traversée par au moins 4 branches dans l'emprise d'étude.")
+        try:
+            if dest_noeuds:
+                rs.ecrire_noeuds(dest_noeuds, villes, self.p)
+                self.r.info("Villes et temps d'accès à la ZIP calculés sur %s%s" % (lib, " (provisoire)" if prov else ""))
+                if not villes:
+                    self.r.alertes.append("Aucune ville traversée par au moins 4 branches dans l'emprise d'étude.")
+            if dest_etiquettes:
+                rs.ecrire_etiquettes(dest_etiquettes, troncons, self.p)
+        except Exception as e:
+            self.r.alertes.append("Écriture des résultats du réseau routier en échec : %s" % e)
+            return False
         return True
 
     def appliquer_calculs(self):

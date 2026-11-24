@@ -2,7 +2,8 @@
 """
 Analyse du réseau routier (BD TOPO) pour la carte « Parcourir » :
 - carrefours majeurs : nœuds d'au moins 4 branches du réseau retenu, ronds-points regroupés en un point ;
-- tronçons à étiqueter : un tronçon par itinéraire numéroté entre deux carrefours majeurs ;
+- tronçons à étiqueter : un tronçon par itinéraire numéroté entre deux carrefours majeurs ; couche
+  « Étiquettes de routes » (une ligne par tronçon, étiquette au milieu, doublons rapprochés masqués) ;
 - villes traversées par au moins 4 branches, et distance / temps jusqu'à la ZIP
   (arrivée au premier contact avec le contour de la ZIP), calcul local sans API, sur toutes les routes
   carrossables (option trajets_toutes_routes), vitesses moyennes BD TOPO.
@@ -41,6 +42,13 @@ def _cle(p):
     return (round(p.x(), 1), round(p.y(), 1))
 
 
+def _entier(v):
+    try:
+        return int(str(v))
+    except (TypeError, ValueError):
+        return None
+
+
 def reseau_retenu(routes, rect=None, filtre=None):
     """Copie en mémoire (L93) des tronçons du réseau retenu, avec cleabs, nature, numéro et vitesse."""
     req = QgsFeatureRequest().setFilterExpression(filtre or FILTRE)
@@ -48,7 +56,8 @@ def reseau_retenu(routes, rect=None, filtre=None):
         req.setFilterRect(rect)
     mem = QgsVectorLayer("MultiLineString?crs=%s" % routes.crs().authid(), "reseau", "memory")
     mem.dataProvider().addAttributes([QgsField("cleabs", QVariant.String), QgsField("nature", QVariant.String),
-                                      QgsField("numero", QVariant.String), QgsField("vitesse", QVariant.Double)])
+                                      QgsField("numero", QVariant.String), QgsField("vitesse", QVariant.Double),
+                                      QgsField("importance", QVariant.Int)])
     mem.updateFields()
     champs = routes.fields().names()
     feats = []
@@ -59,7 +68,8 @@ def reseau_retenu(routes, rect=None, filtre=None):
         v = f["vitesse_moyenne_vl"] if "vitesse_moyenne_vl" in champs else None
         g.setAttributes([f["cleabs"] if "cleabs" in champs else str(f.id()), f["nature"],
                          f["cpx_numero"] if "cpx_numero" in champs else None,
-                         float(v) if v not in (None, "") and str(v) != "NULL" else VITESSE_DEFAUT])
+                         float(v) if v not in (None, "") and str(v) != "NULL" else VITESSE_DEFAUT,
+                         _entier(f["importance"]) if "importance" in champs else None])
         geom = QgsGeometry(f.geometry())
         geom.convertToMultiType()
         g.setGeometry(geom)
@@ -113,9 +123,9 @@ def carrefours(reseau, min_branches=4):
     return res
 
 
-def troncons_a_etiqueter(reseau, carrefours_liste, longueur_min=1000.0):
-    """Un tronçon par itinéraire numéroté entre deux carrefours majeurs : retourne les cleabs
-    du plus long segment de chaque tronçon (support de l'étiquette)."""
+def _groupes(reseau, carrefours_liste, longueur_min=1000.0):
+    """Tronçons : segments d'un même itinéraire numéroté, coupés aux carrefours majeurs, aux fourches et
+    aux extrémités. Retourne (segments, groupes) ; segments = (cleabs, numéro, longueur, début, fin, fid)."""
     coupures = set()
     for c in carrefours_liste:
         coupures |= c["noeuds"]
@@ -130,7 +140,7 @@ def troncons_a_etiqueter(reseau, carrefours_liste, longueur_min=1000.0):
         if not bouts:
             continue
         i = len(segs)
-        segs.append((f["cleabs"], num, g.length(), bouts[0][0], bouts[-1][1]))
+        segs.append((f["cleabs"], num, g.length(), bouts[0][0], bouts[-1][1], f.id()))
         for a, b in bouts:
             par_noeud[(num, a)].append(i)
             par_noeud[(num, b)].append(i)
@@ -151,12 +161,64 @@ def troncons_a_etiqueter(reseau, carrefours_liste, longueur_min=1000.0):
     groupes = defaultdict(list)
     for i in range(len(segs)):
         groupes[trouve(i)].append(i)
-    choisis = []
-    for lst in groupes.values():
-        if sum(segs[i][2] for i in lst) < longueur_min:
-            continue
-        choisis.append(segs[max(lst, key=lambda i: segs[i][2])][0])
-    return choisis
+    return segs, [lst for lst in groupes.values() if sum(segs[i][2] for i in lst) >= longueur_min]
+
+
+def troncons_a_etiqueter(reseau, carrefours_liste, longueur_min=1000.0):
+    """Un tronçon par itinéraire numéroté entre deux carrefours majeurs : retourne les cleabs
+    du plus long segment de chaque tronçon (support de l'étiquette, champ ETI)."""
+    segs, groupes = _groupes(reseau, carrefours_liste, longueur_min)
+    return [segs[max(lst, key=lambda i: segs[i][2])][0] for lst in groupes]
+
+
+def troncons_etiquetes(reseau, carrefours_liste, longueur_min=1000.0, ecart_min=5000.0):
+    """Une ligne par tronçon (segments fusionnés). Doublons : pour un même numéro, un tronçon dont le milieu
+    est à moins de `ecart_min` du milieu d'un tronçon plus long déjà retenu est masqué (afficher = 0).
+    Retourne une liste de dict (geom, numero, importance, longueur, afficher, motif)."""
+    segs, groupes = _groupes(reseau, carrefours_liste, longueur_min)
+    geo, imp = {}, {}
+    for f in reseau.getFeatures():
+        geo[f.id()] = f.geometry()
+        imp[f.id()] = f["importance"]
+    res = []
+    for lst in groupes:
+        g = QgsGeometry.unaryUnion([geo[segs[i][5]] for i in lst]).mergeLines()
+        parties = [QgsGeometry.fromPolylineXY(p) for p in _parties(g) if len(p) >= 2]
+        princ = max(parties, key=lambda x: x.length()) if parties else g
+        vals = [imp[segs[i][5]] for i in lst if imp[segs[i][5]] not in (None, "") and str(imp[segs[i][5]]) != "NULL"]
+        res.append({"geom": g, "numero": segs[lst[0]][1], "importance": min(vals) if vals else None,
+                    "longueur": round(g.length()), "milieu": princ.interpolate(princ.length() / 2.0),
+                    "afficher": 1, "motif": ""})
+    retenus = defaultdict(list)
+    for t in sorted(res, key=lambda x: -x["longueur"]):
+        proche = next((r for r in retenus[t["numero"]] if t["milieu"].distance(r["milieu"]) < ecart_min), None)
+        if proche is not None:
+            t["afficher"] = 0
+            t["motif"] = "doublon à %d m d'un tronçon plus long" % round(t["milieu"].distance(proche["milieu"]))
+        else:
+            retenus[t["numero"]].append(t)
+    return res
+
+
+def ecrire_etiquettes(chemin, troncons, projet, crs_authid="EPSG:2154"):
+    """Couche des étiquettes de routes : ligne du tronçon, numéro, importance, longueur, afficher (1/0), motif.
+    Le champ « afficher » peut être modifié à la main pour montrer ou masquer une étiquette."""
+    from .calculs import _ecrire
+    mem = QgsVectorLayer("MultiLineString?crs=%s" % crs_authid, "etiquettes", "memory")
+    mem.dataProvider().addAttributes([
+        QgsField("numero", QVariant.String), QgsField("importance", QVariant.Int),
+        QgsField("longueur", QVariant.Int), QgsField("afficher", QVariant.Int), QgsField("motif", QVariant.String)])
+    mem.updateFields()
+    feats = []
+    for t in troncons:
+        f = QgsFeature(mem.fields())
+        g = QgsGeometry(t["geom"])
+        g.convertToMultiType()
+        f.setGeometry(g)
+        f.setAttributes([t["numero"], t["importance"], t["longueur"], t["afficher"], t["motif"]])
+        feats.append(f)
+    mem.dataProvider().addFeatures(feats)
+    _ecrire(mem, chemin, projet)
 
 
 def villes_et_trajets(reseau, carrefours_liste, chefs_lieux, communes, emprise, zip_geom, n_villes=6):
@@ -282,8 +344,10 @@ def ecrire_controle(chemin, geoms_attrs, type_geom, champs, projet):
     _ecrire(mem, chemin, projet)
 
 
-def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg, projet, journal, dest_noeuds=None):
-    """Réseau retenu, carrefours, tronçons à étiqueter, villes et trajets. Retourne (cleabs à étiqueter, villes)."""
+def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg, projet, journal, dest_noeuds=None,
+                   dest_etiquettes=None):
+    """Réseau retenu, carrefours, tronçons à étiqueter, villes et trajets.
+    Retourne (cleabs à étiqueter, villes, tronçons étiquetés)."""
     import os
     rect = emprise.boundingBox()
     rect.combineExtentWith(zip_geom.boundingBox())
@@ -294,6 +358,14 @@ def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg
             % (reseau.featureCount(), len(carr), cfg.get("branches_min", 4)))
     eti = troncons_a_etiqueter(reseau, carr, cfg.get("longueur_min_etiquette_m", 1000))
     journal("Étiquettes de routes : %d tronçons entre carrefours majeurs" % len(eti))
+    ce = cfg.get("etiquettes", {})
+    troncons = troncons_etiquetes(reseau, carr, ce.get("longueur_min_m", cfg.get("longueur_min_etiquette_m", 1000)),
+                                  ce.get("ecart_min_m", 5000))
+    n_aff = sum(t["afficher"] for t in troncons)
+    journal("Étiquettes de routes : %d affichées, %d doublons masqués (écart minimal %d m entre deux étiquettes "
+            "d'une même route)" % (n_aff, len(troncons) - n_aff, ce.get("ecart_min_m", 5000)))
+    if dest_etiquettes:
+        ecrire_etiquettes(dest_etiquettes, troncons, projet)
     villes, trajets = [], []
     if chefs_lieux is not None and communes is not None:
         trajets_net = reseau_retenu(routes, None, FILTRE_TRAJETS if cfg.get("trajets_toutes_routes", True) else FILTRE)
@@ -311,4 +383,4 @@ def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg
     if cfg.get("controle_trajets") and trajets:
         ecrire_controle(os.path.join(racine, cfg["controle_trajets"]),
                         [(g, [n]) for n, g in trajets], "LineString", [("ville", QVariant.String)], projet)
-    return eti, villes
+    return eti, villes, troncons

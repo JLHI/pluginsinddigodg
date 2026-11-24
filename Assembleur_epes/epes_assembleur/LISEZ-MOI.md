@@ -98,6 +98,8 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - **Champs calculés** (`calculs.json` › `champs_calcules`) : pour Habiter, `ae` (aire d'étude la plus
   proche contenant le chef-lieu), `surface` (km²) et `densit_pop` (population / surface de la commune)
   sont ajoutés en champs virtuels à la couche des chefs-lieux s'ils n'existent pas dans la donnée.
+  Depuis le modèle v0.8, ces champs (et `ETI` des routes) sont aussi présents dans le modèle de
+  conception ; un champ réel de la donnée (saisi à la main) reste toujours prioritaire.
 
 ### Parcourir (2-3-04) : réseau routier
 

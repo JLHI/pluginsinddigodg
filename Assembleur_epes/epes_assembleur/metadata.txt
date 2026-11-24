@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.3
+version=0.5.4
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.3 (24/11/2026) : modèle v0.7 — ouverture rapide des projets (emprise des cartes calculée sur le rectangle englobant au lieu d'un tampon : quelques secondes au lieu de plusieurs minutes) ; boutons « Mettre à jour les statistiques par aire d'étude » et « Actualiser le tableau des labels des communes » (barre d'outils EPES) ; table des statistiques créée vide si les aires d'étude ne sont pas encore dessinées.
+changelog=0.5.4 (24/11/2026) : modèle v0.8 — champs calculés ae, surface, densit_pop (Habiter) et ETI (étiquettes de routes) présents dans le modèle de conception lui-même, sans champ saisi à la main dans les données ; un champ réel de la donnée reste prioritaire sur le champ calculé.
+  0.5.3 (24/11/2026) : modèle v0.7 — ouverture rapide des projets (emprise des cartes calculée sur le rectangle englobant au lieu d'un tampon : quelques secondes au lieu de plusieurs minutes) ; boutons « Mettre à jour les statistiques par aire d'étude » et « Actualiser le tableau des labels des communes » (barre d'outils EPES) ; table des statistiques créée vide si les aires d'étude ne sont pas encore dessinées.
   0.5.2 (24/11/2026) : modèle v0.6 — statistiques par aire d'étude calculées (ZVI, monuments historiques, sites ; tableaux 2-3-06 et 2-3-07 limités à l'AEPE), recalculées par « Mettre à jour les calculs » ; labels des communes (2-3-05) calculés automatiquement à partir des listes officielles et de l'Atlas des patrimoines ; noms de départements tirés de la donnée.
   0.5.1 (24/11/2026) : modèle v0.5 — Habiter : population totale limitée à l'AEPE (chefs-lieux dans les aires d'étude), pictos maison et personne intégrés au projet.
   0.5.0 (23/11/2026) : Parcourir — carrefours (≥ 4 branches, ronds-points regroupés), étiquettes de routes automatiques entre carrefours, villes et temps d'accès à la ZIP ; tableaux par aire triés AEPE, AEPR, AEPI ; Habiter sans ligne vide et densité de l'aire entière ; légendes GR / GRP construites à partir des données ; modèle v0.4.

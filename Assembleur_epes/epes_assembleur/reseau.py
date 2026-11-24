@@ -171,9 +171,11 @@ def troncons_a_etiqueter(reseau, carrefours_liste, longueur_min=1000.0):
     return [segs[max(lst, key=lambda i: segs[i][2])][0] for lst in groupes]
 
 
-def troncons_etiquetes(reseau, carrefours_liste, longueur_min=1000.0, ecart_min=5000.0):
+def troncons_etiquetes(reseau, carrefours_liste, longueur_min=1000.0, ecart_min=5000.0, emprise=None):
     """Une ligne par tronçon (segments fusionnés). Doublons : pour un même numéro, un tronçon dont le milieu
     est à moins de `ecart_min` du milieu d'un tronçon plus long déjà retenu est masqué (afficher = 0).
+    Avec `emprise` (aires d'étude, à défaut ZIP + périmètre, en L93) : tronçons découpés sur l'emprise, pour que
+    l'étiquette tombe dans les aires d'étude ; un morceau de moins de `longueur_min` est écarté.
     Retourne une liste de dict (geom, numero, importance, longueur, afficher, motif)."""
     segs, groupes = _groupes(reseau, carrefours_liste, longueur_min)
     geo, imp = {}, {}
@@ -183,6 +185,11 @@ def troncons_etiquetes(reseau, carrefours_liste, longueur_min=1000.0, ecart_min=
     res = []
     for lst in groupes:
         g = QgsGeometry.unaryUnion([geo[segs[i][5]] for i in lst]).mergeLines()
+        if emprise is not None:
+            g = g.intersection(emprise)
+            if g.isEmpty() or g.length() < longueur_min:
+                continue
+            g = g.mergeLines() if g.type() == QgsWkbTypes.LineGeometry else g
         parties = [QgsGeometry.fromPolylineXY(p) for p in _parties(g) if len(p) >= 2]
         princ = max(parties, key=lambda x: x.length()) if parties else g
         vals = [imp[segs[i][5]] for i in lst if imp[segs[i][5]] not in (None, "") and str(imp[segs[i][5]]) != "NULL"]
@@ -360,7 +367,7 @@ def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg
     journal("Étiquettes de routes : %d tronçons entre carrefours majeurs" % len(eti))
     ce = cfg.get("etiquettes", {})
     troncons = troncons_etiquetes(reseau, carr, ce.get("longueur_min_m", cfg.get("longueur_min_etiquette_m", 1000)),
-                                  ce.get("ecart_min_m", 5000))
+                                  ce.get("ecart_min_m", 5000), emprise)
     n_aff = sum(t["afficher"] for t in troncons)
     journal("Étiquettes de routes : %d affichées, %d doublons masqués (écart minimal %d m entre deux étiquettes "
             "d'une même route)" % (n_aff, len(troncons) - n_aff, ce.get("ecart_min_m", 5000)))

@@ -22,6 +22,7 @@ from qgis.core import (
 
 from . import calculs as ca
 from . import reseau as rs
+from . import patrimoine as pa
 from . import statistiques as st
 
 RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
@@ -236,6 +237,12 @@ class Assembleur:
                 continue
             else:
                 src, existe = self._chemin_mission(c)
+                pc = self.cfg_calculs.get("patrimoine_communes", {})
+                if pc and cle == pc.get("cle"):
+                    vers = self._patrimoine(pc)
+                    if vers:
+                        self._ajouter(c, vers + "|layername=patrimoine_communes", "ogr")
+                        continue
                 for alt in self.alternatives.get(cle, []):   # source à privilégier (ex. table Postgres)
                     chemin_alt = os.path.normpath(os.path.join(self.racine, alt.split("|")[0]))
                     if os.path.exists(chemin_alt):
@@ -255,6 +262,24 @@ class Assembleur:
         if differees:
             self.calculer(differees)
         self.r.info("Couches chargées : %d / %d" % (len(self.objets), len(self.couches)))
+
+    def _patrimoine(self, pc):
+        """Table des labels des communes (référence internet + Atlas des patrimoines). None si impossible."""
+        vers = os.path.normpath(os.path.join(self.racine, pc["vers"]))
+        if os.path.exists(vers) and not self.recalculer:
+            self.r.info("Labels des communes : fichier existant conservé (%s)" % pc["vers"])
+            return vers
+        m = lambda x: os.path.normpath(os.path.join(self.racine, x.split("|")[0])) + (("|" + x.split("|", 1)[1]) if "|" in x else "")
+        try:
+            n, nl = pa.calculer(m(pc["communes"]), {k: m(v) for k, v in pc.get("atlas", {}).items()},
+                                os.path.join(self.dc, pc["reference"]),
+                                os.path.join(self.dc, pc["complements"]) if pc.get("complements") else None,
+                                vers, pc.get("seuil_m2", 1000), self.p, self.r.info)
+        except Exception as e:
+            self.r.alertes.append("Labels des communes non calculés : %s" % e)
+            return None
+        self.r.info("Labels des communes calculés : %d communes, dont %d avec au moins un label (%s)" % (n, nl, pc["vers"]))
+        return vers
 
     def _stats(self, cfg, vers):
         e = self.cfg_calculs.get("emprise", {})

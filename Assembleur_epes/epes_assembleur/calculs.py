@@ -256,6 +256,9 @@ def courbes_de_niveau(chemin_raster, chemin, intervalle, projet):
         raise ValueError("aucune valeur valide dans le MNT")
     pas = float(intervalle)
     niveaux = [pas * i for i in range(int(np.floor(vmin / pas)), int(np.ceil(vmax / pas)) + 1)]
+    niveaux = [n for n in niveaux if n > 0]      # pas de courbes en mer (bathymétrie) ni au niveau 0 (marais littoraux)
+    if not niveaux:
+        raise ValueError("aucune altitude positive dans le MNT")
     gdal.ContourGenerate(b, pas, 0.0, niveaux, 1 if nd is not None else 0, nd if nd is not None else 0.0,
                          lyr, -1, 0)
     mem = QgsVectorLayer("LineString?crs=%s" % QgsCoordinateReferenceSystem.fromWkt(ds.GetProjection()).authid(),

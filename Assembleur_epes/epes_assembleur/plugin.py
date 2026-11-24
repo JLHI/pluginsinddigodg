@@ -19,7 +19,11 @@ class EpesAssembleur:
         fen = self.iface.mainWindow()
         a = QAction(QIcon(os.path.join(ICI, "icon.svg")), "Créer un projet de mission…", fen)
         a.triggered.connect(self.ouvrir)
-        c = QAction("Mettre à jour les calculs (relief, points haut et bas, villes et temps d'accès, statistiques par aire)", fen)
+        c = QAction("Mettre à jour après saisie des aires d'étude (relief, points haut et bas, villes, étiquettes de "
+                    "routes, statistiques, étiquettes limitées aux aires)", fen)
+        c.setIconText("Aires d'étude")
+        c.setToolTip("À lancer une fois les aires d'étude dessinées ou modifiées : recalcule tout ce qui en dépend "
+                     "et limite les étiquettes aux entités situées dans les aires d'étude (sauf départements)")
         c.triggered.connect(lambda: self.lancer("mettre_a_jour_calculs"))
         s = QAction("Mettre à jour les statistiques par aire d'étude", fen)
         s.setToolTip("Recalcule ZVI, monuments historiques et sites par aire d'étude (tableaux 2-3-06 et 2-3-07) "
@@ -37,7 +41,7 @@ class EpesAssembleur:
         self.barre.setObjectName("EPESBarre")
         s.setIconText("Stats aires")
         l.setIconText("Labels communes")
-        for x in (a, s, l):
+        for x in (a, c, s, l):
             self.barre.addAction(x)
         self.actions = [a, c, s, l, b]
 

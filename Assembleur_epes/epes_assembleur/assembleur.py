@@ -147,6 +147,7 @@ class Assembleur:
         self.construire_arbre()
         self.themes()
         self.variables()
+        self.limiter_etiquettes()
         self.mises_en_page()
         self.controle_couverture()
         return self.r
@@ -505,6 +506,17 @@ class Assembleur:
                 if not lyr.addJoin(info):
                     self.r.alertes.append("Jointure de %s sur %s refusée" % (c["nom"], cible.name()))
 
+
+    def limiter_etiquettes(self):
+        """Étiquettes limitées aux aires d'étude (règle EPES, sauf départements) si elles sont dessinées."""
+        from . import etiquettes as et
+        cfg = self.cfg_calculs.get("etiquettes_aires")
+        if cfg is None:
+            return
+        aires = self.objets.get(self.cfg_calculs.get("emprise", {}).get("cle_aires", ""))
+        actif, msg = et.activer(self.p, aires, cfg)
+        (self.r.info if actif else self.r.alertes.append)(msg)
+
     def champs_calcules(self):
         """Champs virtuels déclarés dans calculs.json (ex. ae, densit_pop pour Habiter).
         Ajoutés seulement si la donnée ne contient pas déjà le champ ; aucun fichier modifié."""
@@ -610,7 +622,7 @@ class Assembleur:
         for k, v in vars_.items():
             QgsExpressionContextUtils.setProjectVariable(self.p, k, v)
         for k in self.conf.get("variables_mission", []):
-            if not vars_.get(k):
+            if not vars_.get(k) and not k.startswith("epes_"):      # variables epes_ : calculées par le plugin
                 self.r.alertes.append("Variable @%s à renseigner (Projet > Propriétés > Variables)" % k)
 
     def controle_couverture(self):

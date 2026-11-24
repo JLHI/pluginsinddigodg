@@ -3,6 +3,7 @@
   - « Mettre à jour les calculs » (relief, points haut et bas, villes, statistiques), ex. une fois l'AEPE dessinée ;
   - « Mettre à jour les statistiques par aire d'étude » (tableaux des mises en page 2-3-06 et 2-3-07) ;
   - « Actualiser le tableau des labels des communes » (2-3-05).
+Les deux premiers limitent aussi les étiquettes aux aires d'étude dès qu'elles sont dessinées (etiquettes.py).
 
 Ne réécrit aucun fichier : les résultats sont écrits dans un NOUVEAU fichier daté et la
 couche y est rebranchée (identifiant et style conservés, donc mises en page et jointures intactes) ;
@@ -136,6 +137,7 @@ def mettre_a_jour_calculs(projet=None):
 
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_calculs", lib)
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_provisoire", "1" if prov else "0")
+    msgs.append(_limiter_etiquettes(p, cfg, couches))
     _rafraichir_mises_en_page(p)
     p.setDirty(True)
     msgs.append("Pensez à enregistrer le projet. Les emprises des cartes suivent l'AEPE automatiquement.")
@@ -162,6 +164,12 @@ def _contexte(p):
     for _ in conf.get("dossier_projet", "").strip("/").split("/"):
         racine = os.path.dirname(racine)
     return dc, cfg, conf, racine, _couches_par_cle(p, dc)
+
+
+def _limiter_etiquettes(p, cfg, couches):
+    from . import etiquettes as et
+    aires = couches.get(cfg.get("emprise", {}).get("cle_aires"))
+    return et.activer(p, aires, cfg.get("etiquettes_aires") or {})[1]
 
 
 def _date():
@@ -282,6 +290,8 @@ def mettre_a_jour_statistiques(projet=None):
     if not cfg.get("stats_aires"):
         return False, ["Pas de statistiques par aire déclarées pour ce modèle."]
     ok, msgs = _statistiques(p, dc, cfg, racine, couches)
+    if cfg.get("etiquettes_aires") is not None:
+        msgs.append(_limiter_etiquettes(p, cfg, couches))
     if ok:
         msgs.append("Tableaux des mises en page rafraîchis : %d." % _rafraichir_mises_en_page(p))
         msgs.append("Pensez à enregistrer le projet.")

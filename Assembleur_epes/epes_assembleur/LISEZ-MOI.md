@@ -17,8 +17,7 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
 - **Mettre à jour le projet ouvert** : projet, modèle (et version du plugin si plus récente), dossier de mission,
   ZIP, aires d'étude ; **état des données** (couches à ajouter, à calculer, absentes du dossier) ;
   **Télécharger les données manquantes** (puis compléter le projet, case cochée par défaut) ; boutons
-  **Compléter le projet**, **Après saisie des aires d'étude**, **Statistiques par aire d'étude**,
-  **Labels des communes**. Les messages s'affichent dans le journal de la fenêtre.
+  **Compléter le projet**, **Recalculer avec les aires d'étude**, **Labels des communes**. Les messages s'affichent dans le journal de la fenêtre.
 
 ZVI WindPRO : déposer l'export dans `7-PROJETS WINDPRO/zvi_prediag.shp` (champ `RESULT`, classes > 0
 affichées) ; si elle arrive après la création, **Compléter le projet** l'ajoute.
@@ -110,14 +109,15 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - **Calculs à la création** (`calculs.json`) : bornes de l'analyse thématique du relief et points haut
   et bas sur l'AEPE (à défaut ZIP + périmètre, signalé « provisoire »), courbes de niveau tous les 20 m
   à partir du MNT. Un fichier calculé déjà présent est conservé.
-- **Après saisie des aires d'étude** (onglet *Mettre à jour le projet ouvert*) : à lancer quand l'AEPE est dessinée (ou modifiée).
-  Recale le relief, recalcule les points haut et bas dans un **nouveau fichier daté** (l'ancien reste),
-  met à jour les libellés de légende, les villes et temps d'accès et les statistiques par aire.
-  Enregistrer ensuite le projet.
+- **Recalculer avec les aires d'étude** (onglet *Mettre à jour le projet ouvert*) : à lancer quand les aires
+  sont dessinées (ou modifiées). Recale le relief, recalcule les points haut et bas dans un **nouveau fichier
+  daté** (l'ancien reste), met à jour les libellés de légende, les villes-carrefours et temps d'accès, les
+  étiquettes de routes et les statistiques par aire. Une partie impossible (couche absente) est signalée et
+  n'empêche pas les autres. Enregistrer ensuite le projet.
 - **Étiquettes limitées aux aires d'étude** (règle EPES, modèle v0.10) : toutes les couches, sauf les
   départements, n'étiquettent que les entités qui touchent les aires d'étude (propriété « Afficher
   l'étiquette » + variable `@epes_etiquettes_aires`). Si les aires ne sont pas dessinées à la création, toutes
-  les étiquettes restent affichées (signalé dans le rapport) : lancer **Après saisie des aires d'étude** (onglet *Mettre à jour*) après la saisie.
+  les étiquettes restent affichées (signalé dans le rapport) : lancer **Recalculer avec les aires d'étude** (onglet *Mettre à jour*) après la saisie.
 - **Onglet « Mettre à jour le projet ouvert »** (fenêtre du plugin) :
   - **Compléter le projet** : après un téléchargement ou un dépôt de données fait **après** la
     création (ex. MNT, Atlas des patrimoines, CLC), ajoute au projet ouvert les couches du modèle dont la
@@ -125,12 +125,10 @@ projet déjà créé viendra avec la fonction de mise à jour).
     légendes et tableaux des mises en page, puis les calculs qui en dépendent (relief, points haut et bas,
     courbes de niveau…). Les couches déjà présentes et les mises en page retouchées ne sont pas modifiées ;
     plus besoin de recréer le projet. Le rapport liste les couches ajoutées et celles qui manquent encore.
-  - **Après saisie des aires d'étude** : relief, points haut et bas, villes
-    et temps d'accès, étiquettes de routes (découpées sur les aires), statistiques, et limitation des
-    étiquettes aux aires d'étude ;
-  - **Statistiques par aire d'étude** : à lancer une fois les aires
-    d'étude dessinées ou modifiées ; recalcule la table dans un nouveau fichier daté et rafraîchit les
-    tableaux des mises en page 2-3-06 et 2-3-07 ;
+  - **Recalculer avec les aires d'étude** (fusion, en 0.5.15, des anciens boutons « Après saisie des aires
+    d'étude » et « Statistiques par aire d'étude ») : relief, points haut et bas, villes-carrefours et temps
+    d'accès, étiquettes de routes (découpées sur les aires), statistiques par aire (nouveau fichier daté,
+    tableaux 2-3-06 et 2-3-07 rafraîchis) et limitation des étiquettes aux aires d'étude ;
   - **Labels des communes** : recalcule la table de la
     carte 2-3-05 (nouveau fichier daté) après une mise à jour des listes de référence du plugin, un ajout
     dans `labels_communes_complements.csv` ou un nouveau téléchargement de l'Atlas des patrimoines.
@@ -154,14 +152,21 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
   deux carrefours majeurs (au moins 1 km), étiquette placée au milieu du tronçon. **Doublons** : pour une même
   route, un tronçon dont le milieu est à moins de 5 km (`ecart_min_m`) du milieu d'un tronçon plus long est
   masqué (`afficher` = 0, motif indiqué). Pour montrer ou masquer une étiquette à la main : modifier le
-  champ `afficher` (1 / 0). « Après saisie des aires d'étude » écrit un nouveau fichier daté : les modifications
+  champ `afficher` (1 / 0). « Recalculer avec les aires d'étude » écrit un nouveau fichier daté : les modifications
   manuelles restent dans l'ancien fichier. Les routes elles-mêmes ne portent plus d'étiquettes ; le champ
   calculé `ETI` reste disponible (projets antérieurs à la 0.5.5).
-- **Villes et temps d'accès** : villes traversées par au moins 4 branches (carrefour majeur dans la
-  commune), les 6 plus peuplées dans l'AEPE (à défaut ZIP + périmètre) ; trajet le plus rapide jusqu'au
+- **Villes-carrefours et temps d'accès** (depuis la 0.5.15) : carrefours entre au moins deux routes
+  numérotées, classés selon la **hiérarchie des routes** qui s'y croisent : score = somme, par route numérotée
+  distincte, de 4 (importance 1), 2 (importance 2) ou 1 (importance 3) ; deux routes rouges (4) passent donc
+  devant trois jaunes (3). Ronds-points et nœuds à moins de 400 m regroupés (échangeurs à bretelles) ;
+  numéros de bretelle ramenés à la route (D948E721 → D948). Le carrefour le plus important de chaque commune
+  de l'AEPE (à défaut ZIP + périmètre), puis les 5 premiers (tableau de la carte prévu pour 5 lignes) (à égalité de score : la commune la plus
+  peuplée) ; un même croisement à moins de 5 km d'un carrefour déjà retenu (routes en tronc commun) est écarté.
+  Paramètres dans `calculs.json` › `reseau.noeuds` (`n_villes`, `poids_importance`, `rayon_regroupement_m`,
+  `ecart_min_m`). Champs `routes` (ex. « D948 × D753 ») et `score` dans `noeuds_routiers.gpkg`. Trajet le plus rapide jusqu'au
   premier contact avec le contour de la ZIP, sur toutes les routes carrossables, vitesses moyennes
   BD TOPO (50 km/h à défaut), sens de circulation non pris en compte. Contrôle :
-  `controle_trajets_villes_zip.gpkg`. Recalculé par « Après saisie des aires d'étude ».
+  `controle_trajets_villes_zip.gpkg`. Recalculé par « Recalculer avec les aires d'étude ».
 - **GR / GRP** : la légende liste les itinéraires présents dans la donnée téléchargée.
 
 ### Statistiques par aire d'étude (2-3-06, 2-3-07)
@@ -169,7 +174,7 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
 Table `4-DATA VECTEUR/Paysage/stats_aires.gpkg` (une ligne par aire et par indicateur) : part de ZVI par aire,
 nombre de monuments historiques par type et part classée, nombre de sites classés / inscrits. Aires entières
 (l'AEPE contient l'AEPR et l'AEPI). Calculée à la création si les aires d'étude existent (sinon table vide,
-signalée dans le rapport), puis par les boutons **Statistiques par aire d'étude** ou « Après saisie des aires d'étude » (nouveau fichier daté). Monument « classé » = protection « Classé », « Classé-Inscrit », « Partiellement Classé » ou
+signalée dans le rapport), puis par le bouton **Recalculer avec les aires d'étude** (nouveau fichier daté). Monument « classé » = protection « Classé », « Classé-Inscrit », « Partiellement Classé » ou
 « Partiellement Classé-Inscrit » (décision du 24/11/2026, paramètre `valeurs_classe`).
 
 ### Labels des communes (2-3-05)

@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.1
+version=0.5.2
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.1 (24/11/2026) : modèle v0.5 — Habiter : population totale limitée à l'AEPE (chefs-lieux dans les aires d'étude), pictos maison et personne intégrés au projet.
+changelog=0.5.2 (24/11/2026) : modèle v0.6 — statistiques par aire d'étude calculées (ZVI, monuments historiques, sites ; tableaux 2-3-06 et 2-3-07 limités à l'AEPE), recalculées par « Mettre à jour les calculs » ; labels des communes (2-3-05) calculés automatiquement à partir des listes officielles et de l'Atlas des patrimoines ; noms de départements tirés de la donnée.
+  0.5.1 (24/11/2026) : modèle v0.5 — Habiter : population totale limitée à l'AEPE (chefs-lieux dans les aires d'étude), pictos maison et personne intégrés au projet.
   0.5.0 (23/11/2026) : Parcourir — carrefours (≥ 4 branches, ronds-points regroupés), étiquettes de routes automatiques entre carrefours, villes et temps d'accès à la ZIP ; tableaux par aire triés AEPE, AEPR, AEPI ; Habiter sans ligne vide et densité de l'aire entière ; légendes GR / GRP construites à partir des données ; modèle v0.4.
   0.4.1 (23/11/2026) : mode test corrigé (fichier verrouillé sous Windows/OneDrive) : les GeoPackage ne sont plus supprimés, la couche est remplacée à l'intérieur du fichier.
   0.4.0 (23/11/2026) : mode test (remplacer les données) ; WFS Géoplateforme téléchargés un par un avec délai réseau allongé et contrôle d'exhaustivité ; contrôle de couverture des cartes ; Habiter : champs calculés ae, surface, densit_pop ; modèle v0.3 sans étiquettes de cours d'eau de Largeasse.

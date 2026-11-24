@@ -1,13 +1,13 @@
-# EPES – Création de projet de mission (prototype 0.5.1)
+# EPES – Création de projet de mission (prototype 0.5.2)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
-**Paysage éolien – état initial v0.5** (cartes 2-3-01 à 2-3-11).
+**Paysage éolien – état initial v0.6** (cartes 2-3-01 à 2-3-11).
 
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.5.1.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_0.5.2.zip`. Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -103,6 +103,22 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
   `controle_trajets_villes_zip.gpkg`. Recalculé par « Mettre à jour les calculs ».
 - **GR / GRP** : la légende liste les itinéraires présents dans la donnée téléchargée.
 
+### Statistiques par aire d'étude (2-3-06, 2-3-07)
+
+Table `4-DATA VECTEUR/Paysage/stats_aires.gpkg` (une ligne par aire et par indicateur) : part de ZVI par aire,
+nombre de monuments historiques par type et part classée, nombre de sites classés / inscrits. Aires entières
+(l'AEPE contient l'AEPR et l'AEPI). Calculée à la création si les aires d'étude existent, puis par
+« Mettre à jour les calculs » (nouveau fichier daté). Monument « classé » = protection « Classé » (règle de
+l'ancien tableau ; les « partiellement classés » ne sont pas comptés, paramètre `valeurs_classe`).
+
+### Labels des communes (2-3-05)
+
+Table `2-DATA TABLEUR/patrimoine_communes.gpkg`, même structure que l'ancien tableur : Plus beaux villages,
+Plus beaux détours, Petites cités de caractère (homologuées), Villes d'art et d'histoire d'après les listes
+officielles (`references/labels_communes.csv`, relevées le 24/11/2026), rapprochées des communes par
+département et nom ; SPR, UNESCO, sites classés/inscrits d'après l'Atlas des patrimoines téléchargé.
+Un fichier déjà présent est conservé.
+
 ## Sources propres au modèle
 
 `modeles/<modèle>/extraction.json` complète l'extracteur EPES sans modifier son code :
@@ -130,8 +146,9 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
 - Les fonds web (Géoplateforme, OSM…) exigent un accès réseau au moment de la génération.
 - Le contexte éolien DREAL (sources hors mission dans le modèle) n'est pas chargé : à intégrer à l'extracteur.
 - Cartes 2-3-12 et 2-3-13 : pas encore dans le modèle.
-- Habiter (2-3-03) : la population totale est calculée (chefs-lieux situés dans l'AEPE). Les densités
-  départementales (« Vendée : 104 hab/km2 », « Deux-Sèvres : 63 hab/km2 ») sont des valeurs générales
-  saisies à la main à chaque mission ; les noms de départements « Vendée » / « Deux-Sèvres » posés sur
-  les cartes sont encore ceux de Largeasse.
+- Habiter (2-3-03) : les densités départementales (« Vendée : 104 hab/km2 »…) sont des valeurs générales
+  saisies à la main à chaque mission.
+- Labels des communes (2-3-05) : les Pays d'art et d'histoire ne sont pas automatisés (composition des Pays
+  non publiée) ; ajouter les communes concernées dans `references/labels_communes_complements.csv`. Les
+  listes officielles (`references/labels_communes.csv`) sont à actualiser chaque année.
 - Pas encore de bouton « Mettre à jour depuis le modèle ».

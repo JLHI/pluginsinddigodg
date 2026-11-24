@@ -210,7 +210,8 @@ class DialogueGeneration(QDialog):
         extra = self._lire_modele("extraction.json")
         if isinstance(extra, dict):
             self.nomenc_modele |= set(extra.get("a_cocher", []))
-            self.nomenc_modele -= set(extra.get("a_decocher", []))   # données du modèle remplacées par une autre source
+            self.nomenc_decochees = set(extra.get("a_decocher", []))
+            self.nomenc_modele -= self.nomenc_decochees   # données du modèle remplacées par une autre source
             ex.ajouter_sources(extra.get("sources_supplementaires", []))
             ex.ajouter_tables(extra.get("tables_supplementaires", []))
             self.sources = ex.sources_disponibles()
@@ -257,12 +258,17 @@ class DialogueGeneration(QDialog):
                 it.setFlags(fl & ~Qt.ItemIsUserCheckable)
             else:
                 st = etat.get(s["nom"])
+                decochee = s["nomenclature"] in getattr(self, "nomenc_decochees", set())
                 suffixe = {"echec": "   (échec au dernier téléchargement)",
                            "ignore": "   (rien reçu au dernier téléchargement)"}.get(st, "")
+                if decochee:
+                    suffixe += "   (plus cochée d'office pour ce modèle)"
                 it.setText(base + suffixe)
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
-                if st in ("echec", "ignore"):
+                if st in ("echec", "ignore") and not decochee:
                     it.setCheckState(Qt.Checked)
+                elif decochee:
+                    it.setCheckState(Qt.Unchecked)
 
     # ------------------------------------------------------- propositions
     def _zip_change(self, *a):

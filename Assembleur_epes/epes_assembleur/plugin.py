@@ -20,7 +20,7 @@ class EpesAssembleur:
         a.triggered.connect(self.ouvrir)
         self.iface.addToolBarIcon(a)
         self.iface.addPluginToMenu(MENU, a)
-        c = QAction("Mettre à jour les calculs (relief, points haut et bas, villes et temps d'accès)", self.iface.mainWindow())
+        c = QAction("Mettre à jour les calculs (relief, points haut et bas, villes et temps d'accès, statistiques par aire)", self.iface.mainWindow())
         c.triggered.connect(self.mettre_a_jour)
         self.iface.addPluginToMenu(MENU, c)
         b = QAction("Aide (LISEZ-MOI)", self.iface.mainWindow())

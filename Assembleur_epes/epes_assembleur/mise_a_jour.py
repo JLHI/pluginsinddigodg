@@ -91,6 +91,26 @@ def mettre_a_jour_calculs(projet=None):
     elif rcfg and nd is None:
         msgs.append("Couche des villes (nœuds routiers) absente du projet : recréez le projet pour l'ajouter.")
 
+    # statistiques par aire d'étude (ZVI, monuments historiques, sites) : nouveau fichier daté
+    scfg = cfg.get("stats_aires")
+    stl = couches.get(scfg["cle"]) if scfg else None
+    if scfg and stl is not None:
+        from . import statistiques as st
+        A = st.aires_l93(couches.get(e.get("cle_aires")), e.get("champ", "ae"), p) if couches.get(e.get("cle_aires")) else {}
+        if A:
+            L = st.calculer(A, zvi=couches.get((scfg.get("zvi") or {}).get("cle")), mh=couches.get((scfg.get("mh") or {}).get("cle")),
+                            sites=couches.get((scfg.get("sites") or {}).get("cle")), cfg=scfg, projet=p)
+            base = os.path.splitext(os.path.normpath(os.path.join(racine, scfg["vers"])))[0]
+            nouveau = "%s_%s.gpkg" % (base, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
+            st.ecrire(L, nouveau, "AEPE", p)
+            stl.setDataSource(nouveau + "|layername=stats_aires", stl.name(), "ogr")
+            msgs.append("Statistiques par aire : %s (nouveau fichier %s, l'ancien est conservé)"
+                        % (st.resume(L), os.path.basename(nouveau)))
+        else:
+            msgs.append("Statistiques par aire non calculées : aires d'étude non dessinées.")
+    elif scfg:
+        msgs.append("Couche « statistiques par aire » absente du projet : recréez le projet pour l'ajouter.")
+
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_calculs", lib)
     QgsExpressionContextUtils.setProjectVariable(p, "epes_emprise_provisoire", "1" if prov else "0")
     p.setDirty(True)

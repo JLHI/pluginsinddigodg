@@ -22,6 +22,7 @@ from qgis.core import (
 
 from . import calculs as ca
 from . import reseau as rs
+from . import statistiques as st
 
 RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
 FOURNISSEURS_RASTER_WEB = ("wms", "xyz", "arcgismapserver", "wcs")
@@ -92,7 +93,7 @@ class Assembleur:
         if os.path.exists(chemin_c):
             with open(chemin_c, encoding="utf-8") as f:
                 self.cfg_calculs = json.load(f)
-        self.cles_calculees = {self.cfg_calculs[k]["cle"]: k for k in ("points_haut_bas", "courbes")
+        self.cles_calculees = {self.cfg_calculs[k]["cle"]: k for k in ("points_haut_bas", "courbes", "stats_aires")
                                if k in self.cfg_calculs}
         if "noeuds" in self.cfg_calculs.get("reseau", {}):
             self.cles_calculees[self.cfg_calculs["reseau"]["noeuds"]["cle"]] = "noeuds"
@@ -255,6 +256,20 @@ class Assembleur:
             self.calculer(differees)
         self.r.info("Couches chargées : %d / %d" % (len(self.objets), len(self.couches)))
 
+    def _stats(self, cfg, vers):
+        e = self.cfg_calculs.get("emprise", {})
+        aires = self.objets.get(e.get("cle_aires", ""))
+        if aires is None:
+            return None
+        A = st.aires_l93(aires, e.get("champ", "ae"), self.p)
+        if not A:
+            return None
+        L = st.calculer(A, zvi=self.objets.get((cfg.get("zvi") or {}).get("cle", "")),
+                        mh=self.objets.get((cfg.get("mh") or {}).get("cle", "")),
+                        sites=self.objets.get((cfg.get("sites") or {}).get("cle", "")), cfg=cfg, projet=self.p)
+        st.ecrire(L, vers, "AEPE", self.p)
+        return st.resume(L)
+
     # ------------------------------------------------------------ calculs
     def _emprise(self):
         e = self.cfg_calculs.get("emprise", {})
@@ -298,6 +313,21 @@ class Assembleur:
                     self.r.absentes.append((c["nom"], "calcul impossible (routes, chefs-lieux ou communes absents)", "calcul"))
                     continue
                 self._ajouter(c, vers, "ogr")
+                continue
+            if quoi == "stats_aires":
+                try:
+                    if os.path.exists(vers) and not self.recalculer:
+                        self.r.alertes.append("%s : fichier calculé existant conservé (%s)" % (c["nom"], cfg["vers"]))
+                    else:
+                        res = self._stats(cfg, vers)
+                        if res is None:
+                            self.r.absentes.append((c["nom"], "aires d'étude non dessinées : à calculer après saisie "
+                                                    "(EPES › Mettre à jour les calculs)", "calcul"))
+                            continue
+                        self.r.info("Statistiques par aire d'étude calculées : %s" % res)
+                    self._ajouter(c, vers, "ogr")
+                except Exception as e:
+                    self.r.alertes.append("%s : calcul en échec (%s)" % (c["nom"], e))
                 continue
             if rel is None and not os.path.exists(vers):
                 self.r.absentes.append((c["nom"], "calcul impossible : relief (MNT) absent", "calcul"))

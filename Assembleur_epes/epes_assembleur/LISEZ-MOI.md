@@ -106,9 +106,14 @@ projet déjà créé viendra avec la fonction de mise à jour).
 Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemin, Escalier.
 - **Carrefours majeurs** : nœuds d'au moins 4 branches, ronds-points regroupés en un point
   (fichier de contrôle `4-DATA VECTEUR/Milieu_humain/controle_carrefours.gpkg`).
-- **Étiquettes de routes** : un tronçon par route numérotée entre deux carrefours majeurs (au moins
-  1 km) ; le plus long segment du tronçon porte l'étiquette (champ calculé `ETI`). Si la donnée
-  contient déjà un champ `ETI` (sélection manuelle), il est conservé.
+- **Étiquettes de routes** (depuis le modèle v0.9) : couche calculée « Étiquettes de routes »
+  (`4-DATA VECTEUR/Milieu_humain/etiquettes_routes.gpkg`) : une ligne par tronçon de route numérotée entre
+  deux carrefours majeurs (au moins 1 km), étiquette placée au milieu du tronçon. **Doublons** : pour une même
+  route, un tronçon dont le milieu est à moins de 5 km (`ecart_min_m`) du milieu d'un tronçon plus long est
+  masqué (`afficher` = 0, motif indiqué). Pour montrer ou masquer une étiquette à la main : modifier le
+  champ `afficher` (1 / 0). « Mettre à jour les calculs » écrit un nouveau fichier daté : les modifications
+  manuelles restent dans l'ancien fichier. Les routes elles-mêmes ne portent plus d'étiquettes ; le champ
+  calculé `ETI` reste disponible (projets antérieurs à la 0.5.5).
 - **Villes et temps d'accès** : villes traversées par au moins 4 branches (carrefour majeur dans la
   commune), les 6 plus peuplées dans l'AEPE (à défaut ZIP + périmètre) ; trajet le plus rapide jusqu'au
   premier contact avec le contour de la ZIP, sur toutes les routes carrossables, vitesses moyennes

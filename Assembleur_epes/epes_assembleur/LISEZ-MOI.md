@@ -74,13 +74,24 @@ projet déjà créé viendra avec la fonction de mise à jour).
 - **Emprise des cartes** : la carte principale de chaque mise en page est calée sur l'**AEPE**
   (+ marge `@epes_marge_carte_m`, 500 m par défaut). Tant que l'AEPE n'est pas dessinée, elle est
   calée sur la **ZIP + périmètre** ; elle bascule seule sur l'AEPE dès qu'elle existe. L'atlas 2-3-11
-  reste piloté par l'atlas.
+  reste piloté par l'atlas. Depuis le modèle v0.7, l'emprise est calculée sur le rectangle englobant
+  (résultat identique, sans tampon géométrique) : le projet s'ouvre en quelques secondes au lieu de
+  plusieurs minutes.
 - **Calculs à la création** (`calculs.json`) : bornes de l'analyse thématique du relief et points haut
   et bas sur l'AEPE (à défaut ZIP + périmètre, signalé « provisoire »), courbes de niveau tous les 20 m
   à partir du MNT. Un fichier calculé déjà présent est conservé.
 - **Menu EPES › Mettre à jour les calculs** : à lancer quand l'AEPE est dessinée (ou modifiée).
   Recale le relief, recalcule les points haut et bas dans un **nouveau fichier daté** (l'ancien reste),
-  met à jour les libellés de légende. Enregistrer ensuite le projet.
+  met à jour les libellés de légende, les villes et temps d'accès et les statistiques par aire.
+  Enregistrer ensuite le projet.
+- **Barre d'outils EPES** (aussi dans le menu EPES) :
+  - **Stats aires** = *Mettre à jour les statistiques par aire d'étude* : à lancer une fois les aires
+    d'étude dessinées ou modifiées ; recalcule la table dans un nouveau fichier daté et rafraîchit les
+    tableaux des mises en page 2-3-06 et 2-3-07 ;
+  - **Labels communes** = *Actualiser le tableau des labels des communes* : recalcule la table de la
+    carte 2-3-05 (nouveau fichier daté) après une mise à jour des listes de référence du plugin, un ajout
+    dans `labels_communes_complements.csv` ou un nouveau téléchargement de l'Atlas des patrimoines.
+  Dans les deux cas l'ancien fichier reste dans le dossier, la couche garde son identifiant et son style.
 
 - **Couverture** : si les cartes calées sur l'AEPE dépassent la zone téléchargée (ZIP + périmètre),
   le rapport l'indique avec le périmètre conseillé.
@@ -107,8 +118,8 @@ Réseau retenu : `importance <= 3` et nature hors Sentier, Piste cyclable, Chemi
 
 Table `4-DATA VECTEUR/Paysage/stats_aires.gpkg` (une ligne par aire et par indicateur) : part de ZVI par aire,
 nombre de monuments historiques par type et part classée, nombre de sites classés / inscrits. Aires entières
-(l'AEPE contient l'AEPR et l'AEPI). Calculée à la création si les aires d'étude existent, puis par
-« Mettre à jour les calculs » (nouveau fichier daté). Monument « classé » = protection « Classé » (règle de
+(l'AEPE contient l'AEPR et l'AEPI). Calculée à la création si les aires d'étude existent (sinon table vide,
+signalée dans le rapport), puis par le bouton **Stats aires** ou « Mettre à jour les calculs » (nouveau fichier daté). Monument « classé » = protection « Classé » (règle de
 l'ancien tableau ; les « partiellement classés » ne sont pas comptés, paramètre `valeurs_classe`).
 
 ### Labels des communes (2-3-05)
@@ -117,7 +128,8 @@ Table `2-DATA TABLEUR/patrimoine_communes.gpkg`, même structure que l'ancien ta
 Plus beaux détours, Petites cités de caractère (homologuées), Villes d'art et d'histoire d'après les listes
 officielles (`references/labels_communes.csv`, relevées le 24/11/2026), rapprochées des communes par
 département et nom ; SPR, UNESCO, sites classés/inscrits d'après l'Atlas des patrimoines téléchargé.
-Un fichier déjà présent est conservé.
+Un fichier déjà présent est conservé à la création ; le bouton **Labels communes** le recalcule (nouveau
+fichier daté).
 
 ## Sources propres au modèle
 

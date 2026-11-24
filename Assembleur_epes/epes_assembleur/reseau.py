@@ -4,14 +4,16 @@ Analyse du réseau routier (BD TOPO) pour la carte « Parcourir » :
 - carrefours majeurs : nœuds d'au moins 4 branches du réseau retenu, ronds-points regroupés en un point ;
 - tronçons à étiqueter : un tronçon par itinéraire numéroté entre deux carrefours majeurs ; couche
   « Étiquettes de routes » (une ligne par tronçon, étiquette au milieu, doublons rapprochés masqués) ;
-- villes traversées par au moins 4 branches, et distance / temps jusqu'à la ZIP
-  (arrivée au premier contact avec le contour de la ZIP), calcul local sans API, sur toutes les routes
+- villes-carrefours : les n carrefours les plus importants de l'emprise d'étude (un par commune), classés
+  selon la hiérarchie des routes qui s'y croisent (voir carrefours_hierarchises), et distance / temps
+  jusqu'à la ZIP (arrivée au premier contact avec le contour de la ZIP), calcul local sans API, sur toutes les routes
   carrossables (option trajets_toutes_routes), vitesses moyennes BD TOPO.
 
 Réseau retenu (décision du 23/11/2026) :
   importance <= 3 ET nature hors ('Sentier', 'Piste cyclable', 'Chemin', 'Escalier').
 Limite connue : le sens de circulation n'est pas pris en compte (tronçons parcourus dans les deux sens).
 """
+import re
 from collections import defaultdict
 
 from qgis.analysis import (
@@ -19,7 +21,7 @@ from qgis.analysis import (
     QgsVectorLayerDirector,
 )
 from qgis.core import (
-    QgsFeature, QgsFeatureRequest, QgsField, QgsGeometry, QgsPointXY, QgsSpatialIndex,
+    QgsFeature, QgsFeatureRequest, QgsField, QgsGeometry, QgsPointXY, QgsRectangle, QgsSpatialIndex,
     QgsVectorLayer, QgsWkbTypes,
 )
 from qgis.PyQt.QtCore import QVariant
@@ -30,6 +32,9 @@ FILTRE = ("to_int(\"importance\") <= 3 AND \"nature\" NOT IN (%s)" % ", ".join("
 # route d'importance <= 3 ; les carrefours et les étiquettes restent sur le réseau retenu
 FILTRE_TRAJETS = "\"nature\" NOT IN (%s)" % ", ".join("'%s'" % n for n in EXCLUS)
 VITESSE_DEFAUT = 50.0
+# hiérarchie des carrefours : poids d'une route numérotée selon son importance BD TOPO
+POIDS_IMPORTANCE = {1: 4, 2: 2, 3: 1}
+_SUFFIXE = re.compile(r"^(.*\d)E\d+$")        # D948E721 (bretelle, antenne) -> D948
 
 
 def _parties(g):
@@ -121,6 +126,110 @@ def carrefours(reseau, min_branches=4):
             y = sum(p[1] for p in pts) / len(pts)
             res.append({"point": QgsPointXY(x, y), "branches": d, "noeuds": pts})
     return res
+
+
+def _numeros(v):
+    """Numéros de route normalisés (D948E721 -> D948 ; valeurs multiples séparées par / ; ,)."""
+    if v in (None, "") or str(v) == "NULL":
+        return []
+    res = []
+    for n in re.split(r"[/;,]", str(v)):
+        n = n.strip().upper().replace(" ", "")
+        if n:
+            m = _SUFFIXE.match(n)
+            res.append(m.group(1) if m else n)
+    return res
+
+
+def carrefours_hierarchises(reseau, rayon=400.0, min_branches=3, poids=None):
+    """Carrefours entre au moins deux routes numérotées, classés par importance.
+    - ronds-points regroupés en un nœud ; nœuds distants de moins de `rayon` m regroupés (échangeurs à
+      bretelles, carrefours décalés) ;
+    - score = somme, sur les routes numérotées distinctes qui se croisent, du poids de leur importance
+      (POIDS_IMPORTANCE : 1 -> 4, 2 -> 2, 3 -> 1) : deux routes rouges (2 + 2) passent devant trois jaunes (1 + 1 + 1).
+    Retourne une liste de dict {point, branches, routes {numéro: importance}, score}."""
+    poids = poids or POIDS_IMPORTANCE
+    parent = {}
+
+    def trouve(a):
+        parent.setdefault(a, a)
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    extremites = []                      # (clé, importance, numéros)
+    for f in reseau.getFeatures():
+        rp = f["nature"] == "Rond-point"
+        imp = _entier(f["importance"]) if "importance" in reseau.fields().names() else None
+        nums = _numeros(f["numero"])
+        for part in _parties(f.geometry()):
+            if len(part) < 2:
+                continue
+            a, b = _cle(part[0]), _cle(part[-1])
+            trouve(a), trouve(b)
+            if rp:
+                ra, rb = trouve(a), trouve(b)
+                if ra != rb:
+                    parent[ra] = rb
+            else:
+                extremites += [(a, imp, nums), (b, imp, nums)]
+    membres = defaultdict(set)
+    for k in parent:
+        membres[trouve(k)].add(k)
+    branches = defaultdict(int)
+    routes = defaultdict(dict)
+    for k, imp, nums in extremites:
+        r = trouve(k)
+        branches[r] += 1
+        for n in nums:
+            routes[r][n] = min(routes[r].get(n, 9), imp or 9)
+    noeuds = []
+    for r, d in branches.items():
+        if d >= min_branches and len(routes[r]) >= 2:
+            pts = membres[r]
+            noeuds.append({"point": QgsPointXY(sum(p[0] for p in pts) / len(pts), sum(p[1] for p in pts) / len(pts)),
+                           "branches": d, "routes": dict(routes[r])})
+    # regroupement des nœuds proches
+    idx = QgsSpatialIndex()
+    for i, n in enumerate(noeuds):
+        f = QgsFeature(i)
+        f.setGeometry(QgsGeometry.fromPointXY(n["point"]))
+        idx.addFeature(f)
+    groupe = list(range(len(noeuds)))
+
+    def tg(i):
+        while groupe[i] != i:
+            groupe[i] = groupe[groupe[i]]
+            i = groupe[i]
+        return i
+
+    for i, n in enumerate(noeuds):
+        p = n["point"]
+        for j in idx.intersects(QgsRectangle(p.x() - rayon, p.y() - rayon, p.x() + rayon, p.y() + rayon)):
+            if j != i and noeuds[j]["point"].distance(p) <= rayon:
+                a, b = tg(i), tg(j)
+                if a != b:
+                    groupe[a] = b
+    paquets = defaultdict(list)
+    for i in range(len(noeuds)):
+        paquets[tg(i)].append(noeuds[i])
+    res = []
+    for lst in paquets.values():
+        rts = {}
+        for n in lst:
+            for num, imp in n["routes"].items():
+                rts[num] = min(rts.get(num, 9), imp)
+        # point affiché : le nœud du paquet où se croisent le plus de routes (puis le plus de branches)
+        centre = max(lst, key=lambda n: (sum(poids.get(i, 0) for i in n["routes"].values()), n["branches"]))
+        res.append({"point": centre["point"], "branches": sum(n["branches"] for n in lst), "routes": rts,
+                    "score": sum(poids.get(i, 0) for i in rts.values())})
+    return res
+
+
+def libelle_routes(routes):
+    """« D948 × D753 × D32 » : routes les plus importantes d'abord."""
+    return " × ".join(n for n, _ in sorted(routes.items(), key=lambda x: (x[1], x[0])))
 
 
 def _groupes(reseau, carrefours_liste, longueur_min=1000.0):
@@ -228,34 +337,46 @@ def ecrire_etiquettes(chemin, troncons, projet, crs_authid="EPSG:2154"):
     _ecrire(mem, chemin, projet)
 
 
-def villes_et_trajets(reseau, carrefours_liste, chefs_lieux, communes, emprise, zip_geom, n_villes=6):
-    """Villes traversées par au moins 4 branches (carrefour majeur dans la commune), les n plus
-    peuplées dans l'emprise d'étude ; distance (km) et temps (min) du trajet le plus rapide jusqu'au
-    premier contact avec le contour de la ZIP. Tout est en L93."""
-    idx = QgsSpatialIndex()
-    for i, c in enumerate(carrefours_liste):
-        f = QgsFeature(i)
-        f.setGeometry(QgsGeometry.fromPointXY(c["point"]))
-        idx.addFeature(f)
+def villes_et_trajets(reseau, carrefours_liste, chefs_lieux, communes, emprise, zip_geom, n_villes=6, ecart_min=5000.0):
+    """Villes-carrefours : parmi les carrefours hiérarchisés (carrefours_hierarchises) situés dans l'emprise
+    d'étude, le plus important de chaque commune ; les n communes dont le carrefour a le plus fort score
+    (à égalité : la plus peuplée), sans doublon (même croisement à moins de ecart_min m, ex. deux routes
+    en tronc commun) ; distance (km) et temps (min) du trajet le plus rapide jusqu'au premier
+    contact avec le contour de la ZIP. Tout est en L93."""
+    noms_c = communes.fields().names()
+    par_commune = {}
+    for c in carrefours_liste:
+        g = QgsGeometry.fromPointXY(c["point"])
+        if not emprise.contains(g):
+            continue
+        r = QgsRectangle(c["point"].x() - 1, c["point"].y() - 1, c["point"].x() + 1, c["point"].y() + 1)
+        com = next((f for f in communes.getFeatures(QgsFeatureRequest().setFilterRect(r))
+                    if f.hasGeometry() and f.geometry().contains(g)), None)
+        if com is None:
+            continue
+        cle = com["insee_com"] if "insee_com" in noms_c else com.id()
+        rang = (c["score"], c["branches"])
+        if cle not in par_commune or rang > par_commune[cle][0]:
+            par_commune[cle] = (rang, c, com)
     candidats = []
-    for cl in chefs_lieux.getFeatures():
-        if not cl.hasGeometry() or not emprise.contains(cl.geometry()):
+    for cle, (_, c, com) in par_commune.items():
+        nom = com["nom"] if "nom" in noms_c else None
+        if not nom and chefs_lieux is not None and "insee_com" in noms_c:
+            cl = next(chefs_lieux.getFeatures(QgsFeatureRequest().setFilterExpression(
+                "\"insee_com\" = '%s'" % cle)), None)
+            nom = cl["com_nom"] if cl is not None and "com_nom" in chefs_lieux.fields().names() else None
+        pop = com["population"] if "population" in noms_c else None
+        candidats.append({"nom": nom or str(cle), "population": int(pop or 0) if str(pop) != "NULL" else 0,
+                          "point": c["point"], "branches": c["branches"], "score": c["score"],
+                          "routes": libelle_routes(c["routes"])})
+    candidats.sort(key=lambda v: (-v["score"], -v["population"], -v["branches"]))
+    villes = []
+    for v in candidats:                  # même croisement de routes déjà retenu à moins de ecart_min : doublon
+        if any(w["routes"] == v["routes"] and w["point"].distance(v["point"]) < ecart_min for w in villes):
             continue
-        com = next(communes.getFeatures(QgsFeatureRequest().setFilterExpression(
-            "\"insee_com\" = '%s'" % cl["insee_com"])), None)
-        if com is None or not com.hasGeometry():
-            continue
-        pop = com["population"] if "population" in communes.fields().names() else None
-        dedans = [carrefours_liste[i] for i in idx.intersects(com.geometry().boundingBox())
-                  if com.geometry().contains(QgsGeometry.fromPointXY(carrefours_liste[i]["point"]))]
-        if not dedans:
-            continue
-        pt_cl = cl.geometry().asPoint()
-        c = max(dedans, key=lambda c: (c["branches"], -c["point"].distance(pt_cl)))
-        nom = cl["com_nom"] if "com_nom" in chefs_lieux.fields().names() else cl["nom"]
-        candidats.append({"nom": nom, "population": int(pop or 0), "point": c["point"], "branches": c["branches"]})
-    candidats.sort(key=lambda v: -v["population"])
-    villes = candidats[:n_villes]
+        villes.append(v)
+        if len(villes) >= n_villes:
+            break
     if not villes:
         return [], []
 
@@ -316,19 +437,21 @@ def villes_et_trajets(reseau, carrefours_liste, chefs_lieux, communes, emprise, 
 
 
 def ecrire_noeuds(chemin, villes, projet, crs_authid="EPSG:2154"):
-    """Écrit la couche des villes (mêmes champs que intersection_ville du projet Largeasse + population, branches)."""
+    """Écrit la couche des villes-carrefours (mêmes champs que intersection_ville du projet Largeasse
+    + population, branches, routes qui se croisent, score)."""
     from .calculs import _ecrire
     mem = QgsVectorLayer("Point?crs=%s" % crs_authid, "noeuds", "memory")
     mem.dataProvider().addAttributes([
         QgsField("id", QVariant.Int), QgsField("nom", QVariant.String), QgsField("distance", QVariant.Double),
         QgsField("temps", QVariant.Double), QgsField("zone_cible", QVariant.String),
-        QgsField("population", QVariant.Int), QgsField("branches", QVariant.Int)])
+        QgsField("population", QVariant.Int), QgsField("branches", QVariant.Int),
+        QgsField("routes", QVariant.String), QgsField("score", QVariant.Int)])
     mem.updateFields()
     feats = []
     for i, v in enumerate(villes, 1):
         f = QgsFeature(mem.fields())
         f.setAttributes([i, v["nom"], v.get("distance"), v.get("temps"), v.get("zone_cible"),
-                         v["population"], v["branches"]])
+                         v["population"], v["branches"], v.get("routes"), v.get("score")])
         f.setGeometry(QgsGeometry.fromPointXY(v["point"]))
         feats.append(f)
     mem.dataProvider().addFeatures(feats)
@@ -376,13 +499,17 @@ def calcul_complet(routes, chefs_lieux, communes, emprise, zip_geom, racine, cfg
     villes, trajets = [], []
     if chefs_lieux is not None and communes is not None:
         trajets_net = reseau_retenu(routes, None, FILTRE_TRAJETS if cfg.get("trajets_toutes_routes", True) else FILTRE)
-        villes, trajets = villes_et_trajets(trajets_net, carr, chefs_lieux, communes, emprise, zip_geom,
-                                           cfg.get("n_villes", 6))
+        nc = cfg.get("noeuds", {})
+        hier = carrefours_hierarchises(reseau, nc.get("rayon_regroupement_m", 400.0), nc.get("branches_min", 3),
+                                       {int(k): v for k, v in nc["poids_importance"].items()}
+                                       if nc.get("poids_importance") else None)
+        villes, trajets = villes_et_trajets(trajets_net, hier, chefs_lieux, communes, emprise, zip_geom,
+                                           nc.get("n_villes", cfg.get("n_villes", 6)), nc.get("ecart_min_m", 5000.0))
         if dest_noeuds:
             ecrire_noeuds(dest_noeuds, villes, projet)
         for v in villes:
-            journal("   %s (%d hab., %d branches) : %s km, %s min"
-                    % (v["nom"], v["population"], v["branches"], v.get("distance"), v.get("temps")))
+            journal("   %s – %s (score %d, %d hab.) : %s km, %s min"
+                    % (v["nom"], v["routes"], v["score"], v["population"], v.get("distance"), v.get("temps")))
     if cfg.get("controle_carrefours"):
         ecrire_controle(os.path.join(racine, cfg["controle_carrefours"]),
                         [(QgsGeometry.fromPointXY(c["point"]), [c["branches"]]) for c in carr],

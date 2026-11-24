@@ -422,9 +422,9 @@ class Assembleur:
         try:
             if dest_noeuds:
                 rs.ecrire_noeuds(dest_noeuds, villes, self.p)
-                self.r.info("Villes et temps d'accès à la ZIP calculés sur %s%s" % (lib, " (provisoire)" if prov else ""))
+                self.r.info("Villes-carrefours et temps d'accès à la ZIP calculés sur %s%s" % (lib, " (provisoire)" if prov else ""))
                 if not villes:
-                    self.r.alertes.append("Aucune ville traversée par au moins 4 branches dans l'emprise d'étude.")
+                    self.r.alertes.append("Aucun carrefour entre routes numérotées dans l'emprise d'étude (villes-carrefours vides).")
             if dest_etiquettes:
                 rs.ecrire_etiquettes(dest_etiquettes, troncons, self.p)
         except Exception as e:

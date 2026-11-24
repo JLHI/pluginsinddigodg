@@ -36,6 +36,15 @@ couche est remplacée à l'intérieur du fichier, ce qui évite les verrous Wind
 MH en points) sont refaites. Confirmation demandée ; le projet ouvert est fermé. La couche de travail
 du consultant n'est jamais touchée.
 Hors mode test, la règle reste : une donnée présente n'est jamais écrasée.
+Depuis la 0.5.9, un raster (.tif, ex. MNT) est d'abord **mis de côté** (`.ancien_<date>`) ; si le nouveau
+téléchargement échoue, l'ancien fichier est remis en place.
+
+### MNT RGE ALTI 5 m sur les grandes emprises
+
+Le service IGN refuse les très grandes images (HTTP 400) et dépasse souvent son délai sur les demi-emprises
+(HTTP 504). Si le MNT manque après le téléchargement, le plugin le retélécharge **par tuiles de 2 000 px**
+(3 essais par tuile), les assemble et déclare la valeur « pas de donnée » (-99999, mer) dans le fichier
+`3-DATA RASTER/ign_rgealti_5m.tif`. Le bouton « Annuler le téléchargement » l'interrompt.
 
 ### Fiabilité des téléchargements BD TOPO
 

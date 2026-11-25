@@ -600,9 +600,13 @@ class DialogueGeneration(QDialog):
             self._occupe(True)
             self._extraction_finie(True)
             return True
+        # périmètre par donnée : celui saisi, plafonné pour les données propres à un modèle plafonné (EIE : 1 km)
+        plafonds = ex.plafonds_tampon(DOSSIER_MODELES)
+        km_de = {s["nomenclature"]: min(km, plafonds.get(s["nomenclature"], km)) for s in selection}
         self.log("%s – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (titre, len(selection), km))
         for s in selection:
-            self.log("   · %s" % s["nom"])
+            self.log("   · %s%s" % (s["nom"], "" if km_de[s["nomenclature"]] == km
+                                    else "  (donnée propre à l'EIE : ZIP + %s km)" % km_de[s["nomenclature"]]))
         self.attendues = selection
         self._occupe(True, telechargement=True)
         tables = [s["def"] for s in selection if s["groupe"] == "Tables"]
@@ -611,9 +615,14 @@ class DialogueGeneration(QDialog):
         for s in ex.resoudre_noms_wfs(sources, self.log):
             sources.remove(s)
             self.log("   %s : non téléchargée (nom de couche WFS à vérifier dans extraction.json)" % s["nom"])
-        lots = ex.lots(sources)
+        groupes = {}
+        for s in sources:
+            groupes.setdefault(km_de[s["nomenclature"]], []).append(s)
+        lots = [(k, lot) for k in sorted(groupes, reverse=True) for lot in ex.lots(groupes[k])]
         self.delai_reseau = ex.regler_delai_reseau()
         self.bbox_extraction = ex.emprise_extraction(zip_src, self.zip_prov, km)
+        self.bbox_par_km = {k: ex.emprise_extraction(zip_src, self.zip_prov, k) for k in groupes}
+        self.km_de = km_de
         etat = {"ok": True}
 
         def extracteur(i=0, ok=True):
@@ -621,9 +630,10 @@ class DialogueGeneration(QDialog):
             if i >= len(lots) or (self.extraction is not None and getattr(self.extraction, "annule", False)):
                 self._extraction_finie(etat["ok"])
                 return
+            k, lot = lots[i]
             if len(lots) > 1:
-                self.log("— Lot %d/%d : %s" % (i + 1, len(lots), ", ".join(s["nom"] for s in lots[i])))
-            params = ex.parametres(zip_src, km, racine, lots[i], getattr(self, "forcer", set()))
+                self.log("— Lot %d/%d (ZIP + %s km) : %s" % (i + 1, len(lots), k, ", ".join(s["nom"] for s in lot)))
+            params = ex.parametres(zip_src, k, racine, lot, getattr(self, "forcer", set()))
             self.extraction = ex.Extraction(params, self.log, lambda r: extracteur(i + 1, r))
             self.extraction.lancer()
 
@@ -752,7 +762,8 @@ class DialogueGeneration(QDialog):
             if not (ex.est_wfs_geoplateforme(s) and os.path.exists(cible)):
                 continue
             try:
-                attendu = ex.nombre_attendu_wfs(s, bbox)
+                b = getattr(self, "bbox_par_km", {}).get(getattr(self, "km_de", {}).get(s["nomenclature"]), bbox)
+                attendu = ex.nombre_attendu_wfs(s, b)
             except Exception as e:
                 self.log("Contrôle de %s impossible : %s" % (s["nom"], e))
                 continue

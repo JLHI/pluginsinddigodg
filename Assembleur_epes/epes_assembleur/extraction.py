@@ -63,6 +63,26 @@ def identifiants_manquants():
         return ["Vérification des identifiants impossible : %s" % e]
 
 
+def plafonds_tampon(dossier_modeles):
+    """{nomenclature: périmètre maximal (km)} pour les données utilisées UNIQUEMENT par des modèles à périmètre
+    plafonné (extraction.json › tampon_max_km, ex. EIE : 1 km, cartes à 500 m + marge). Une donnée aussi utilisée
+    par un modèle sans plafond (ex. routes, communes, bâti du Paysage) garde le périmètre saisi dans l'outil."""
+    import json
+    usage = {}
+    for d in sorted(os.listdir(dossier_modeles)) if os.path.isdir(dossier_modeles) else []:
+        ch = os.path.join(dossier_modeles, d)
+        if not os.path.exists(os.path.join(ch, "couches.json")):
+            continue
+
+        def lire(n, defaut):
+            p = os.path.join(ch, n)
+            return json.load(open(p, encoding="utf-8")) if os.path.exists(p) else defaut
+        plafond = lire("extraction.json", {}).get("tampon_max_km")
+        for n in nomenclatures_du_modele(lire("couches.json", []), lire("derivations.json", {}).get("derivations", [])):
+            usage.setdefault(n, []).append(plafond)
+    return {n: max(p) for n, p in usage.items() if p and all(x is not None for x in p)}
+
+
 def nomenclatures_du_modele(couches, derivations=None):
     """Sources de l'extracteur dont le modèle a besoin (directement ou via une couche dérivée)."""
     res = {c["origine"].split(":", 1)[1] for c in couches if c["origine"].startswith("extracteur:")}

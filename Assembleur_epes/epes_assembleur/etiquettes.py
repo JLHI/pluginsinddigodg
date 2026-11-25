@@ -93,5 +93,5 @@ def activer(projet, couche_aires, cfg=None):
     suffixe = " (règle ajoutée à %d couche(s))" % n if n else ""
     if actif:
         return True, "Étiquettes limitées aux entités situées dans les aires d'étude, sauf départements%s." % suffixe
-    return False, ("Aires d'étude non dessinées : toutes les étiquettes restent affichées ; relancer « Aires d'étude » "
+    return False, ("Aires d'étude non dessinées : toutes les étiquettes restent affichées ; lancer « Recalculer avec les aires d'étude » (onglet Mettre à jour) "
                    "après la saisie%s." % suffixe)

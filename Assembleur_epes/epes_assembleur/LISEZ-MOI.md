@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.17)
+# EPES – Création de projet de mission (prototype 0.5.18)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -26,7 +26,7 @@ est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon �
 ## Installation
 
 Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** › choisir
-`epes_assembleur_0.5.2.zip`. Le menu **EPES** et un bouton apparaissent.
+`epes_assembleur_<version>.zip` (dossier `7-DISTRIBUTION`). Le menu **EPES** et un bouton apparaissent.
 
 ## Utilisation
 
@@ -41,13 +41,16 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
 ZVI WindPRO : déposer l'export dans `7-PROJETS WINDPRO/zvi_prediag.shp` (champ `RESULT`, classes > 0
 affichées) ; si elle arrive après la création, **Compléter le projet** l'ajoute.
 
-1. Ouvrir QGIS et ajouter la couche de la **ZIP** de la mission (fichier .shp ou .gpkg).
+1. Ouvrir QGIS (inutile d'ajouter la ZIP au projet).
 2. Menu **EPES › Créer un projet de mission…**
 3. Renseigner :
-   - **ZIP** : la couche ajoutée ;
+   - **ZIP (fichier polygone)** : choisir le fichier dans l'explorateur (.shp, .gpkg, .geojson…),
+     en général `<mission>/4-DATA VECTEUR/Projet/zip.shp` ; si le fichier contient plusieurs couches
+     polygone (GeoPackage), l'outil demande laquelle. Le dernier dossier utilisé est mémorisé ;
    - **Périmètre autour de la ZIP (km)** : saisie libre (« 20 », « 20,5 »…) ;
    - **Dossier de la mission** : dossier qui contient `4-DATA VECTEUR`, `7-PROJETS WINDPRO`…
-     (proposé automatiquement à partir de l'emplacement de la ZIP) ;
+     (proposé automatiquement à partir de l'emplacement de la ZIP ; inversement, si le dossier de la
+     mission est choisi en premier, `4-DATA VECTEUR/Projet/zip.shp` est proposé quand il existe) ;
    - code mission, nom du projet, client (variables des cartouches) ;
    - **Projet à créer** : proposé dans `8-PROJETS QGIS/3_Etat_Initial/Paysage/_<code>_ei_paysage.qgz`.
 4. **Données** : la liste reprend les sources de l'extracteur EPES (intégré au plugin). Les données

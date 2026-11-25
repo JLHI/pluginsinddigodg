@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.16)
+# EPES – Création de projet de mission (prototype 0.5.17)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -13,7 +13,11 @@ Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 | `eie_eolien_ei` | EIE / Éolien / 03 - État initial | `8-PROJETS QGIS/3_Etat_Initial/MP-MH/_<code>_ei_eie_eolien.qgz` | ZIP + 500 m |
 | `eie_pv_ei` | EIE / PV / 03 - État initial | `8-PROJETS QGIS/3_Etat_Initial/MP-MH/_<code>_ei_eie_pv.qgz` | ZIP + 500 m |
 
-Le périmètre de téléchargement est celui saisi dans la fenêtre. Paysage PV : même fonctionnement que l'éolien
+Le périmètre de téléchargement est celui saisi dans la fenêtre, **sauf pour les données propres à l'EIE** :
+elles sont téléchargées sur ZIP + 1 km au plus (cartes à 500 m + marge ; `extraction.json › tampon_max_km` des
+modèles EIE). Une donnée aussi utilisée par un autre modèle embarqué (routes, bâti, végétation, communes…) garde le
+périmètre saisi. Le journal indique « donnée propre à l'EIE : ZIP + 1 km » pour chaque donnée concernée et les
+téléchargements partent par lots d'un même périmètre. Paysage PV : même fonctionnement que l'éolien
 (couche de travail du consultant `paysage_travail.gpkg`, aires d'étude, étiquettes limitées aux aires, bouton
 « Recalculer avec les aires d'étude »), avec la seule AEPE. EIE : le tampon de 500 m autour du bâti (carte 1-3-29)
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier

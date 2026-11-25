@@ -7,14 +7,13 @@ import re
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
+    QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QTabWidget, QToolButton, QVBoxLayout, QWidget,
 )
 from qgis.core import (
-    QgsApplication, QgsCoordinateReferenceSystem, QgsMapLayerProxyModel, QgsProject,
-    QgsVectorLayer,
+    QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsProviderRegistry, QgsVectorLayer, QgsWkbTypes,
 )
-from qgis.gui import QgsFileWidget, QgsMapLayerComboBox
+from qgis.gui import QgsFileWidget
 
 from .assembleur import Assembleur
 from . import extraction as ex
@@ -23,6 +22,9 @@ from . import tables as tb
 ICI = os.path.dirname(__file__)
 DOSSIER_MODELES = os.path.join(ICI, "modeles")
 CLE_REGLAGES = "epes_assembleur/"
+FILTRE_ZIP = ("Couches vectorielles (*.shp *.gpkg *.geojson *.json *.kml *.sqlite *.tab);;"
+              "Shapefile (*.shp);;GeoPackage (*.gpkg);;Tous les fichiers (*.*)")
+ZIP_PAR_DEFAUT = os.path.join("4-DATA VECTEUR", "Projet", "zip.shp")
 
 
 def lire_distance(txt):
@@ -63,10 +65,15 @@ class DialogueGeneration(QDialog):
 
         g1 = QGroupBox("Entrée")
         f1 = QFormLayout(g1)
-        self.cb_zip = QgsMapLayerComboBox()
-        self.cb_zip.setFilters(QgsMapLayerProxyModel.PolygonLayer)
-        self.cb_zip.layerChanged.connect(self._zip_change)
-        f1.addRow("ZIP (couche polygone) :", self.cb_zip)
+        self.zip_couche = None
+        self.fw_zip = QgsFileWidget()
+        self.fw_zip.setStorageMode(QgsFileWidget.GetFile)
+        self.fw_zip.setFilter(FILTRE_ZIP)
+        self.fw_zip.setDialogTitle("Fichier de la ZIP (polygone)")
+        self.fw_zip.setDefaultRoot(self.reglages.value(CLE_REGLAGES + "dossier_zip", ""))
+        self.fw_zip.setToolTip("Fichier de la ZIP, en général <mission>/4-DATA VECTEUR/Projet/zip.shp")
+        self.fw_zip.fileChanged.connect(self._zip_change)
+        f1.addRow("ZIP (fichier polygone) :", self.fw_zip)
         self.le_distance = QLineEdit(self.reglages.value(CLE_REGLAGES + "distance", ""))
         self.le_distance.setPlaceholderText("saisie libre, en km (ex. 20)")
         f1.addRow("Périmètre autour de la ZIP (km) :", self.le_distance)
@@ -87,6 +94,7 @@ class DialogueGeneration(QDialog):
         self.fw_racine = QgsFileWidget()
         self.fw_racine.setStorageMode(QgsFileWidget.GetDirectory)
         self.fw_racine.fileChanged.connect(self._proposer_sortie)
+        self.fw_racine.fileChanged.connect(self._proposer_zip)
         self.fw_racine.fileChanged.connect(self._marquer_presentes)
         f2.addRow("Dossier de la mission :", self.fw_racine)
         self.le_code = QLineEdit()
@@ -306,7 +314,7 @@ class DialogueGeneration(QDialog):
         i = self.cb_modele.findData(e["dossier_modele"])
         if i >= 0:
             self.cb_modele.setCurrentIndex(i)
-        self.cb_zip.setLayer(e["zip"])
+        self._poser_zip(e["zip"])
         self.le_distance.setText(str(e["tampon_km"] or ""))
         self.fw_racine.setFilePath(e["racine"])
         self._marquer_presentes()
@@ -429,14 +437,57 @@ class DialogueGeneration(QDialog):
                     it.setCheckState(Qt.Unchecked)
 
     # ------------------------------------------------------- propositions
+    def _poser_zip(self, couche):
+        """Reporte une couche ZIP déjà chargée (projet ouvert) sans redemander la sous-couche."""
+        self.fw_zip.blockSignals(True)
+        self.fw_zip.setFilePath(couche.source().split("|")[0])
+        self.fw_zip.blockSignals(False)
+        self.zip_couche = couche
+
+    def _charger_zip(self, chemin):
+        """Couche polygone lue dans le fichier choisi. Renvoie (couche, None) ou (None, message)."""
+        if not chemin:
+            return None, "Choisissez le fichier de la ZIP."
+        if not os.path.isfile(chemin):
+            return None, "Fichier de la ZIP introuvable : %s" % chemin
+        polys = [d for d in QgsProviderRegistry.instance().querySublayers(chemin)
+                 if d.providerKey() == "ogr" and QgsWkbTypes.geometryType(d.wkbType()) == QgsWkbTypes.PolygonGeometry]
+        if not polys:
+            return None, "Le fichier %s ne contient pas de couche polygone." % os.path.basename(chemin)
+        d = polys[0]
+        if len(polys) > 1:
+            noms = [p.name() for p in polys]
+            nom, ok = QInputDialog.getItem(self, "EPES", "Couche de la ZIP dans %s :" % os.path.basename(chemin),
+                                           noms, 0, False)
+            if not ok:
+                return None, "Aucune couche choisie dans %s." % os.path.basename(chemin)
+            d = polys[noms.index(nom)]
+        nom = os.path.splitext(os.path.basename(chemin))[0] if len(polys) == 1 else d.name()
+        couche = QgsVectorLayer(d.uri(), nom, "ogr")
+        if not couche.isValid():
+            return None, "La ZIP n'est pas lisible : %s" % chemin
+        if couche.featureCount() == 0:
+            return None, "La ZIP ne contient aucune entité : %s" % chemin
+        return couche, None
+
     def _zip_change(self, *a):
-        lyr = self.cb_zip.currentLayer()
-        if lyr is None:
+        chemin = self.fw_zip.filePath().strip()
+        self.zip_couche = None
+        if not chemin or not os.path.isfile(chemin):
             return
-        d = os.path.dirname(lyr.source().split("|")[0])
+        self.reglages.setValue(CLE_REGLAGES + "dossier_zip", os.path.dirname(chemin))
+        self.fw_zip.setDefaultRoot(os.path.dirname(chemin))
+        couche, msg = self._charger_zip(chemin)
+        if couche is None:
+            self.log("ZIP : " + msg)
+            return
+        self.zip_couche = couche
+        self.log("ZIP : %s (%d entité(s), %s)" % (couche.source(), couche.featureCount(), couche.crs().authid()))
+        d = os.path.dirname(chemin)
         for _ in range(6):  # remonter jusqu'au dossier qui contient « 4-DATA VECTEUR »
             if os.path.isdir(os.path.join(d, "4-DATA VECTEUR")):
-                self.fw_racine.setFilePath(d)
+                if os.path.normcase(os.path.abspath(self.fw_racine.filePath() or "")) != os.path.normcase(d):
+                    self.fw_racine.setFilePath(d)
                 m = re.search(r"(\d{8})", os.path.basename(d))
                 if m and not self.le_code.text():
                     self.le_code.setText(m.group(1))
@@ -445,6 +496,15 @@ class DialogueGeneration(QDialog):
             if parent == d:
                 break
             d = parent
+
+    def _proposer_zip(self, *a):
+        """Dossier de mission choisi et ZIP vide : proposer <mission>/4-DATA VECTEUR/Projet/zip.shp s'il existe."""
+        racine = self.fw_racine.filePath()
+        if not racine or self.fw_zip.filePath().strip():
+            return
+        z = os.path.join(racine, ZIP_PAR_DEFAUT)
+        if os.path.isfile(z):
+            self.fw_zip.setFilePath(z)
 
     def _proposer_sortie(self, *a):
         racine = self.fw_racine.filePath()
@@ -462,7 +522,7 @@ class DialogueGeneration(QDialog):
 
     def _occupe(self, oui, telechargement=False):
         self.en_cours = oui
-        for w in (self.bt_go, self.bt_relancer, self.cb_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
+        for w in (self.bt_go, self.bt_relancer, self.fw_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
                   self.lst_sources, self.ck_extraction):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
@@ -492,13 +552,17 @@ class DialogueGeneration(QDialog):
         super().reject()
 
     def _verifier_entree(self):
-        zip_l = self.cb_zip.currentLayer()
+        zip_l = self.zip_couche
         km = lire_distance(self.le_distance.text())
         racine = self.fw_racine.filePath()
         if zip_l is None:
-            return self._erreur("Choisissez la couche de la ZIP (ajoutez-la d'abord au projet).")
+            chemin = self.fw_zip.filePath().strip()
+            zip_l, msg = self._charger_zip(chemin)
+            if zip_l is None:
+                return self._erreur(msg)
+            self.zip_couche = zip_l
         if zip_l.providerType() == "memory":
-            return self._erreur("La ZIP est une couche temporaire : enregistrez-la dans un fichier.")
+            return self._erreur("La ZIP du projet ouvert est une couche temporaire : enregistrez-la dans un fichier.")
         if km is None or km <= 0:
             return self._erreur("Indiquez le périmètre autour de la ZIP, en km.")
         if not racine or not os.path.isdir(racine):

@@ -1,8 +1,23 @@
-# EPES – Création de projet de mission (prototype 0.5.2)
+# EPES – Création de projet de mission (prototype 0.5.16)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
 **Paysage éolien – état initial v0.6** (cartes 2-3-01 à 2-3-11).
+
+## Modèles disponibles (un par Segment / Produit / Chapitre)
+
+| Modèle (liste « Modèle » de la fenêtre) | Segment / Produit / Chapitre | Projet généré | Emprise des cartes |
+| --- | --- | --- | --- |
+| `paysage_eolien_ei` | Paysage / Éolien / 03 - État initial (nouvelle charte) | `8-PROJETS QGIS/3_Etat_Initial/Paysage/_<code>_ei_paysage.qgz` | AEPE + marge |
+| `paysage_pv_ei` | Paysage / PV / 03 - État initial | `8-PROJETS QGIS/3_Etat_Initial/Paysage/_<code>_ei_paysage_pv.qgz` | AEPE + marge (seule aire d'étude du PV) |
+| `eie_eolien_ei` | EIE / Éolien / 03 - État initial | `8-PROJETS QGIS/3_Etat_Initial/MP-MH/_<code>_ei_eie_eolien.qgz` | ZIP + 500 m |
+| `eie_pv_ei` | EIE / PV / 03 - État initial | `8-PROJETS QGIS/3_Etat_Initial/MP-MH/_<code>_ei_eie_pv.qgz` | ZIP + 500 m |
+
+Le périmètre de téléchargement est celui saisi dans la fenêtre. Paysage PV : même fonctionnement que l'éolien
+(couche de travail du consultant `paysage_travail.gpkg`, aires d'étude, étiquettes limitées aux aires, bouton
+« Recalculer avec les aires d'étude »), avec la seule AEPE. EIE : le tampon de 500 m autour du bâti (carte 1-3-29)
+est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
+`4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
 ## Installation
 

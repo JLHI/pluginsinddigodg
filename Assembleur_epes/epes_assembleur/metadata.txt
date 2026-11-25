@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.15
+version=0.5.16
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.15 (24/11/2026) : villes-carrefours (2-3-04) choisies selon la hiérarchie des routes qui s'y croisent (score : importance 1 = 4, 2 = 2, 3 = 1 par route numérotée ; échangeurs et nœuds proches regroupés ; un par commune ; doublons de tronc commun écartés ; 5 villes, comme le tableau de la carte), et non plus selon la population ; champs routes et score ajoutés ; boutons « Après saisie des aires d'étude » et « Statistiques par aire d'étude » fusionnés en « Recalculer avec les aires d'étude » (une partie impossible n'empêche plus les autres).
+changelog=0.5.16 (25/11/2026) : trois nouveaux modèles « 03 - État initial », un par Segment / Produit / Chapitre — EIE éolien (_{code}_ei_eie_eolien.qgz) et EIE PV (_{code}_ei_eie_pv.qgz) dans 3_Etat_Initial/MP-MH, cartes à 500 m autour de la ZIP ; Paysage PV (_{code}_ei_paysage_pv.qgz) dans 3_Etat_Initial/Paysage, même fonctionnement que l'éolien avec la seule AEPE ; dérivation « tampon » (tampon de 500 m autour du bâti, calculé à la création) ; contrôle de couverture sans les gabarits GALET.
+  0.5.15 (24/11/2026) : villes-carrefours (2-3-04) choisies selon la hiérarchie des routes qui s'y croisent (score : importance 1 = 4, 2 = 2, 3 = 1 par route numérotée ; échangeurs et nœuds proches regroupés ; un par commune ; doublons de tronc commun écartés ; 5 villes, comme le tableau de la carte), et non plus selon la population ; champs routes et score ajoutés ; boutons « Après saisie des aires d'étude » et « Statistiques par aire d'étude » fusionnés en « Recalculer avec les aires d'étude » (une partie impossible n'empêche plus les autres).
   0.5.14 (24/11/2026) : une seule fenêtre à deux onglets — « Créer un projet » et « Mettre à jour le projet ouvert » (état du projet et des données, téléchargement des données manquantes puis complétion, compléter le projet, mise à jour après saisie des aires d'étude, statistiques, labels des communes) ; barre EPES réduite à deux boutons ; ZVI WindPRO : champ RESULT contrôlé.
   0.5.13 (24/11/2026) : bouton « Compléter le projet » — ajoute au projet ouvert les couches du modèle dont la donnée est arrivée depuis la création (ex. MNT), avec style, groupe, thèmes, légendes et tableaux des mises en page, et les calculs qui en dépendent (relief, points haut et bas, courbes) ; rien n'est retiré ni écrasé.
   0.5.12 (24/11/2026) : modèle v0.11 (plus aucune image externe : vagues, hachures et flèche du nord intégrées) ; relief littoral : bornes et points haut / bas calculés sur les terres (communes), pas de courbes de niveau en mer ; MNT par tuiles enregistré en EPSG:4326.

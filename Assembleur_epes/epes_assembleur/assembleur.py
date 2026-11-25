@@ -181,20 +181,41 @@ class Assembleur:
         src = QgsVectorLayer(src_path + (sep + suite if sep else ""), "source", "ogr")
         if not src.isValid():
             return None
-        if d["type"] != "centroides":
+        if d["type"] == "centroides":
+            pts = QgsVectorLayer("Point?crs=%s" % src.crs().authid(), "derive", "memory")
+            pts.dataProvider().addAttributes(src.fields())
+            pts.updateFields()
+            feats = []
+            for f in src.getFeatures():
+                if not f.hasGeometry():
+                    continue
+                g = QgsFeature(pts.fields())
+                g.setAttributes(f.attributes())
+                g.setGeometry(f.geometry().centroid())
+                feats.append(g)
+        elif d["type"] == "tampon":
+            # tampon de d["distance_m"] autour des entités, fusionné (une entité) ; limité aux entités situées à
+            # moins de ZIP + périmètre + distance (au-delà, le tampon ne peut pas toucher l'emprise d'étude)
+            dist = float(d.get("distance_m", 500))
+            z = QgsGeometry(self.zip_geom)
+            if self.zip_crs != src.crs():
+                z.transform(QgsCoordinateTransform(self.zip_crs, src.crs(), self.p))
+            rect = z.boundingBox()
+            rect.grow(self.tampon_km * 1000.0 + dist)
+            parts = [f.geometry().buffer(dist, 8) for f in src.getFeatures(QgsFeatureRequest().setFilterRect(rect))
+                     if f.hasGeometry()]
+            pts = QgsVectorLayer("MultiPolygon?crs=%s&field=distance_m:double" % src.crs().authid(), "derive", "memory")
+            feats = []
+            if parts:
+                g = QgsGeometry.unaryUnion(parts)
+                g.convertToMultiType()
+                f = QgsFeature(pts.fields())
+                f.setAttributes([dist])
+                f.setGeometry(g)
+                feats.append(f)
+        else:
             self.r.alertes.append("Dérivation inconnue : %s" % d["type"])
             return None
-        pts = QgsVectorLayer("Point?crs=%s" % src.crs().authid(), "derive", "memory")
-        pts.dataProvider().addAttributes(src.fields())
-        pts.updateFields()
-        feats = []
-        for f in src.getFeatures():
-            if not f.hasGeometry():
-                continue
-            g = QgsFeature(pts.fields())
-            g.setAttributes(f.attributes())
-            g.setGeometry(f.geometry().centroid())
-            feats.append(g)
         pts.dataProvider().addFeatures(feats)
         opts = QgsVectorFileWriter.SaveVectorOptions()
         opts.driverName = "GPKG"

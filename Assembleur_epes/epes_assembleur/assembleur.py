@@ -669,7 +669,7 @@ class Assembleur:
                 self.r.alertes.append("Variable @%s à renseigner (Projet > Propriétés > Variables)" % k)
 
     def controle_couverture(self):
-        """Signale si les cartes (calées sur l'AEPE) débordent de la zone téléchargée (ZIP + périmètre)."""
+        """Signale si les cartes (calées sur l'AEPE ou sur la ZIP) débordent de la zone téléchargée (ZIP + périmètre)."""
         import math
         from qgis.core import QgsLayoutItemMap, QgsRectangle
         if self.zip_geom.isEmpty():
@@ -679,6 +679,8 @@ class Assembleur:
         bbox = g.buffer(self.tampon_km * 1000.0, 64).boundingBox()
         union = None
         for lay in self.p.layoutManager().printLayouts():
+            if lay.name().startswith("00 - "):          # gabarits GALET : emprise fixe, hors cartes
+                continue
             for it in lay.items():
                 if isinstance(it, QgsLayoutItemMap) and it.id() == "ENCART CARTO PRINCIPAL" and not it.atlasDriven():
                     it.refreshDataDefinedProperty()
@@ -692,7 +694,7 @@ class Assembleur:
         d = max(bbox.xMinimum() - union.xMinimum(), union.xMaximum() - bbox.xMaximum(),
                 bbox.yMinimum() - union.yMinimum(), union.yMaximum() - bbox.yMaximum(), 0)
         conseil = math.ceil(self.tampon_km + d / 1000.0)
-        self.r.alertes.append("Les cartes (AEPE + marge, au format du cadre) dépassent la zone téléchargée "
+        self.r.alertes.append("Les cartes (emprise des cartes, au format du cadre) dépassent la zone téléchargée "
                               "(ZIP + %s km) de %.1f km : les données seront coupées en bord de carte. "
                               "Périmètre conseillé : %d km." % (self.tampon_km, d / 1000.0, conseil))
 

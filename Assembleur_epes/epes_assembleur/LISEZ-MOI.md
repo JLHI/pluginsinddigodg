@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.18)
+# EPES – Création de projet de mission (prototype 0.5.19)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -88,12 +88,26 @@ Le service IGN refuse les très grandes images (HTTP 400) et dépasse souvent so
 (3 essais par tuile), les assemble et déclare la valeur « pas de donnée » (-99999, mer) dans le fichier
 `3-DATA RASTER/ign_rgealti_5m.tif`. Le bouton « Annuler le téléchargement » l'interrompt.
 
-### Fiabilité des téléchargements BD TOPO
+### WFS de la Géoplateforme : téléchargement par pages (0.5.19)
 
-Les flux WFS de la Géoplateforme (BD TOPO…) sont téléchargés **un par un** (en parallèle, le service
-coupe des pages), avec un délai réseau porté à 5 min. Après téléchargement, le nombre d'entités reçues
-est comparé au nombre annoncé par le serveur : une couche incomplète est signalée dans le journal et
-proposée à la relance (« fichier incomplet »).
+Les flux WFS de la Géoplateforme (BD TOPO : bâti, routes, végétation, itinéraires ; documents d'urbanisme :
+prescriptions, zonages ; zones nécessitant l'avis du gestionnaire) ne passent plus par l'extracteur mais par
+le module `wfs_pages.py`, **en même temps** que les autres sources :
+
+- nombre d'entités annoncé par le serveur sur l'emprise (rectangle de l'extracteur, EPSG:2154) ;
+- pages explicites de 5 000 entités (1 000 pour l'urbanisme, dont les pages de 5 000 dépassent le délai du
+  serveur), **4 pages à la fois** ;
+- une page doit contenir exactement le nombre d'entités attendu, sinon elle est redemandée (3 essais, sans
+  cache), puis coupée en deux ; identifiants dédoublonnés ; si l'ordre des pages s'avère instable, nouvel
+  essai trié sur l'identifiant (`cleabs`, `gid`) ;
+- la donnée n'est écrite (GeoPackage, même nom et mêmes champs que l'extracteur, géométries 2D) **que si
+  toutes les entités annoncées sont reçues** ; sinon : erreur au journal et **repli automatique sur
+  l'extracteur** pour cette donnée (fonctionnement de la 0.5.18, avec le contrôle du nombre d'entités).
+
+Mesures du 25/11/2026 sur la mission test (ZIP + 20 km) : avec l'extracteur, bâti 213 885 entités en environ
+7 min et urbanisme incomplet (prescriptions ponctuelles 2 584 / 3 247, linéaires 3 616 alors que le serveur en
+annonce 33 475) ; par pages, 4 pages arrivent en environ 2 s (9 à 33 s l'une après l'autre). Estimation pour
+le bâti : environ 1 min (téléchargement et écriture), à confirmer en conditions réelles.
 
 ### Relancer les téléchargements ratés
 

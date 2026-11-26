@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.24)
+# EPES – Création de projet de mission (prototype 0.6.0)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -22,6 +22,42 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 « Recalculer avec les aires d'étude »), avec la seule AEPE. EIE : le tampon de 500 m autour du bâti (carte 1-3-29)
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
+
+## Modèles et sources publiés (0.6.0)
+
+Le plugin lit les modèles et les sources de téléchargement **dans le dossier partagé**
+`C:\1drv\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES\OUTIL SYNTHESE\9-PUBLICATION`
+(OneDrive) : une carte ajoutée, un style corrigé ou une nouvelle source arrivent chez tout le monde **sans
+réinstaller le plugin**, à la prochaine ouverture de la fenêtre EPES (après synchronisation OneDrive).
+
+- La ligne « Source : … » sous la liste des modèles indique ce qui est utilisé : « modèles publiés le … par … »
+  et le nombre de sources de téléchargement publiées, ou, en orange, « copie interne du plugin » et la raison.
+- La **copie interne** du plugin (modèles et `extracteur/sources.py` embarqués) n'est utilisée que si la
+  publication est absente, incomplète (synchronisation OneDrive en cours : nombre et tailles des fichiers, md5 des
+  sources vérifiés) ou prévue pour une version plus récente du plugin.
+- « changer… » : choisir un autre dossier de publication (chemin OneDrive différent), revenir au dossier par
+  défaut, ou forcer la copie interne (dépannage).
+- Une source d'un type que le plugin ne sait pas traiter (nouveau connecteur) est ignorée et signalée.
+
+### Publier les modèles (personnes désignées)
+
+Menu **EPES › Publier les modèles…**, visible seulement des personnes listées dans
+`9-PUBLICATION/editeurs.json` (identifiant Windows, ex. `rpellicier`). Ce n'est pas un contrôle d'accès : les
+droits d'écriture du dossier restent ceux de OneDrive / SharePoint.
+
+1. Modifier ce qui doit l'être : carto-catalogue, fichier de refonte ou `Listing données.xlsx` (onglet
+   « Plugin transcription » pour les sources) dans `OUTIL SYNTHESE/0-SAISIE`, modèle de conception dans
+   `4-MODELES DE CONCEPTION`.
+2. EPES › Publier les modèles… › **Publier les modèles** : la chaîne de l'outil de synthèse est exécutée dans
+   QGIS (export du catalogue, sources du Listing, découpage des modèles, bibliothèque, registre, contrôle) ; si
+   le contrôle ne signale **aucun BLOQUANT**, les modèles et les sources sont publiés. Sinon rien ne change
+   (bouton « Rapport de contrôle »).
+3. **Revenir à la publication précédente** remet la publication antérieure (les 5 dernières sont gardées dans
+   `9-PUBLICATION/_precedentes`).
+
+Hors QGIS : `LANCER_PUBLICATION.bat` (racine de OUTIL SYNTHESE) ou `python chaine.py --publier`.
+Modules Python nécessaires : `openpyxl` et `lxml` ; s'ils manquent dans le Python de QGIS, la fenêtre le
+signale (installation depuis l'OSGeo4W Shell : `python -m pip install openpyxl`).
 
 ## Installation
 

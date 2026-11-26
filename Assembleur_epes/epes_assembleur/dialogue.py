@@ -588,8 +588,8 @@ class DialogueGeneration(QDialog):
                     suffixe += "   (plus cochée d'office pour ce modèle)"
                 it.setText(base + suffixe)
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
-                if st in ("echec", "ignore") and not decochee:
-                    it.setCheckState(Qt.Checked)
+                if st in ("echec", "ignore") and not decochee and s["nomenclature"] in self.nomenc_modele:
+                    it.setCheckState(Qt.Checked)        # relancée seulement si les cartes cochées en ont besoin
                 elif decochee:
                     it.setCheckState(Qt.Unchecked)
 

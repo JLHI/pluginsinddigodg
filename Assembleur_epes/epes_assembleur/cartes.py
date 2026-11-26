@@ -18,6 +18,7 @@ import re
 import xml.etree.ElementTree as ET
 
 RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
+RX_CODE = re.compile(r"^(\d+-\d+-\d+)\b")      # groupe d'une carte dans l'arbre : « 1-3-17 - Sylviculture »
 MOTS = {"eie": "EIE", "paysage": "Paysage", "mnb": "MNB", "eolien": "éolien", "pv": "PV", "ei": "",
         "milieu": "Milieu", "naturel": "naturel", "humain": "humain"}
 
@@ -79,10 +80,23 @@ def plan(dossier, codes):
 
     garder = set()
 
+    # groupes de cartes non retenues : celles de cartes.json, et aussi les cartes encore sans thème ni mise en page
+    # (« couches seulement », ex. 1-3-17 Sylviculture), reconnues au code en tête du nom du groupe
+    complet = codes >= {c["code"] for c in toutes}     # toutes les cartes : modèle entier, groupes sans thème compris
+
+    def exclu_groupe(nom):
+        if nom in themes_exclus:
+            return True
+        m = RX_CODE.match(nom)
+        if m and not complet and nom not in themes_retenus and m.group(1) not in codes:
+            themes_exclus.add(nom)
+            return True
+        return False
+
     def parcourir(noeuds, exclu):
         for n in noeuds:
             if n["type"] == "groupe":
-                parcourir(n["enfants"], exclu or n["nom"] in themes_exclus)
+                parcourir(n["enfants"], exclu or exclu_groupe(n["nom"]))
             elif not exclu:
                 garder.add(n["cle"])
     parcourir(arbre, False)

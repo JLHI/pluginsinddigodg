@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.21)
+# EPES – Création de projet de mission (prototype 0.5.22)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -125,6 +125,26 @@ absentes, **sans créer de projet**. La liste signale :
 
 Les nouvelles données sont prises en compte à la prochaine création de projet (l'ajout dans un
 projet déjà créé viendra avec la fonction de mise à jour).
+
+## Mettre à jour depuis le modèle (0.5.22)
+
+- À la création, le plugin garde dans le projet l'**empreinte du modèle** (module `empreintes.py` : pour chaque couche
+  son nom, sa source, son style, ses styles nommés et jointures ; pour chaque carte son thème, ses mises en page et
+  ses couches affichées ; gabarits, variables, arbre).
+- Onglet « Mettre à jour le projet ouvert » › **Mettre à jour depuis le modèle…** : cette empreinte est comparée au
+  modèle du plugin installé. La fenêtre liste, par modèle, **ce que le modèle a changé** depuis la création ; on coche
+  ce qu'on applique (cochés d'office : styles, noms et sources des couches présentes, thèmes et mises en page des
+  cartes du projet, gabarits, variables du modèle ; décochées : cartes ajoutées au modèle). Pour information
+  seulement : couches ajoutées (ajoutées avec l'option « couches nouvelles », comme « Compléter »), couches et cartes
+  retirées du modèle (conservées), arbre et configuration.
+- Un élément que le modèle n'a pas changé **n'est jamais touché**, même s'il a été retouché dans le projet. Pour un
+  élément appliqué : le style remplacé reste disponible comme style nommé de la couche (« avant mise à jour du … ») ;
+  la mise en page remplacée est gardée sous le nom « … (avant mise à jour du …) » (option cochée par défaut) ; les
+  calculs dépendant du style (bornes du relief, libellés, étiquettes limitées aux aires) sont refaits.
+- L'empreinte du projet est ensuite mise à jour pour les éléments appliqués (les éléments décochés restent proposés
+  la fois suivante). Variables propres à la mission (code, nom, client, départements) jamais modifiées.
+- Projet créé avant la 0.5.22 (pas d'empreinte) : les changements ne sont pas connus ; les cartes du projet et les
+  styles de toutes les couches sont proposés, décochés, pour être réappliqués au choix.
 
 ## Choix des cartes (0.5.20)
 

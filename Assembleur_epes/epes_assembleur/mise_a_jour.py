@@ -308,6 +308,55 @@ def _statistiques(p, dc, cfg, racine, couches):
 
 
 # ====================================================================== boutons
+def refaire_derivations(projet, nomenclatures):
+    """Couches dérivées (MH en points, tampon du bâti…) dont la donnée source vient d'être remplacée : refaites dans
+    leur fichier (couche remplacée à l'intérieur du GeoPackage), couches du projet rechargées. Retourne les messages."""
+    import types
+    from .assembleur import Assembleur
+    from .completer import modeles_du_projet
+    from .emprise_aepe import recharger
+    p = projet or QgsProject.instance()
+    c = _contexte(p)
+    if isinstance(c, str):
+        return [c]
+    dc, cfg, conf, racine, couches = c
+    sc = QgsExpressionContextUtils.projectScope(p)
+    zipl = couches.get("zip")
+    try:
+        tampon = float(str(sc.variable("epes_tampon_km") or "20").replace(",", "."))
+    except ValueError:
+        tampon = 20.0
+    msgs = []
+
+    class _Rapport:
+        alertes = msgs
+
+        def info(self, m):
+            msgs.append(m)
+    obj = types.SimpleNamespace(
+        racine=racine, recalculer=True, p=p, r=_Rapport(), tampon_km=tampon,
+        zip_geom=QgsGeometry.unaryUnion([f.geometry() for f in zipl.getFeatures()]) if zipl else QgsGeometry(),
+        zip_crs=zipl.crs() if zipl else None)
+    vus = set()
+    for d in modeles_du_projet(p, ms.dossier_modeles()) or [dc]:
+        try:
+            with open(os.path.join(d, "derivations.json"), encoding="utf-8") as f:
+                derivs = json.load(f).get("derivations", [])
+        except (OSError, ValueError):
+            continue
+        for x in derivs:
+            stem = os.path.splitext(os.path.basename(x["depuis"].split("|")[0]))[0]
+            if stem not in nomenclatures or x["vers"] in vus:
+                continue
+            if x["type"] == "tampon" and zipl is None:
+                continue
+            vus.add(x["vers"])
+            vers = Assembleur._deriver(obj, x)
+            if vers:
+                recharger(p, vers)
+    return msgs
+
+
 def mettre_a_jour_statistiques(projet=None):
     """Recalcule les statistiques par aire d'étude et rafraîchit les tableaux des mises en page."""
     p = projet or QgsProject.instance()

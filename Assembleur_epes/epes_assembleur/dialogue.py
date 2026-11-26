@@ -251,6 +251,18 @@ class DialogueGeneration(QDialog):
         h.addWidget(self.ck_completer_apres)
         h.addStretch(1)
         v2.addLayout(h)
+        h = QHBoxLayout()
+        self.bt_aepe = QPushButton("Compléter les données sur l'emprise de l'AEPE…")
+        self.bt_aepe.setToolTip(
+            "Quand l'AEPE dessinée (et les cartes calées dessus) dépasse la zone téléchargée (ZIP + périmètre) : "
+            "les données des cartes du projet sont téléchargées à nouveau sur l'EMPRISE DE L'AEPE (AEPE et cartes "
+            "principales des mises en page, + 0,5 km), sans recréer ni fermer le projet. Une donnée qui couvre déjà "
+            "cette emprise est conservée ; les autres sont remplacées dans leur fichier. Couche du consultant, ZVI et "
+            "données déposées à la main jamais touchées. Ensuite : couches rechargées, calculs refaits.")
+        self.bt_aepe.clicked.connect(self._completer_aepe)
+        h.addWidget(self.bt_aepe)
+        h.addStretch(1)
+        v2.addLayout(h)
         v.addWidget(g)
 
         g = QGroupBox("Mettre à jour le projet")
@@ -307,7 +319,7 @@ class DialogueGeneration(QDialog):
         self.etat_maj, err = etat_projet()
         self.lst_etat.clear()
         actif = self.etat_maj is not None
-        for b in self.boutons_maj + [self.bt_dl_maj]:
+        for b in self.boutons_maj + [self.bt_dl_maj, self.bt_aepe]:
             b.setEnabled(actif and not self.en_cours)
         if not actif:
             for w in (self.lb_modele, self.lb_racine, self.lb_zip, self.lb_aires):
@@ -321,7 +333,11 @@ class DialogueGeneration(QDialog):
             txt += "   (modèle disponible : v%s – « Mettre à jour depuis le modèle »)" % e["version_plugin"]
         self.lb_modele.setText(txt)
         self.lb_racine.setText(e["racine"])
-        self.lb_zip.setText("%s + %s km" % (e["zip"].name() if e["zip"] else "ZIP introuvable", e["tampon_km"] or "?"))
+        txt = "%s + %s km" % (e["zip"].name() if e["zip"] else "ZIP introuvable", e["tampon_km"] or "?")
+        complement = QgsExpressionContextUtils.projectScope(QgsProject.instance()).variable("epes_emprise_telechargement")
+        if complement:
+            txt += " ; données complétées sur l'emprise de l'AEPE : %s" % complement
+        self.lb_zip.setText(txt)
         self.lb_aires.setText("non dessinées" if not e["aires"] else
                               "%d aire(s) ; emprise des calculs : %s%s" % (e["aires"], e["emprise"],
                                                                           " (provisoire)" if e["provisoire"] else ""))
@@ -390,6 +406,168 @@ class DialogueGeneration(QDialog):
         finally:
             self._occupe(False)
         self._rafraichir_maj()
+
+    # -------------------------------------------- compléter les données sur l'emprise de l'AEPE (0.6.1)
+    def _completer_aepe(self):
+        import datetime
+        import shutil
+        from . import completer as cp
+        from . import emprise_aepe as ea
+        from . import mise_a_jour as mj
+        p = QgsProject.instance()
+        c = mj._contexte(p)
+        if isinstance(c, str):
+            return self._erreur(c)
+        dc, cfg, conf, racine, couches = c
+        g = ea.aepe(p, couches, cfg)
+        if g is None:
+            return self._erreur("AEPE introuvable : dessinez l'aire d'étude paysagère éloignée (couche des aires "
+                                "d'étude, « ae » = AEPE) avant de compléter les données sur son emprise.\n\n"
+                                "Cette fonction concerne les modèles qui ont une AEPE (Paysage).")
+        rect = ea.emprise_cartes(p, g)
+        modeles = cp.modeles_du_projet(p, ms.dossier_modeles()) or [dc]
+        nomenc, a_decocher = set(), set()
+        for d in modeles:
+            codes, _ = cp.selection_projet(p, d)
+            nomenc |= cm.nomenclatures(d, codes if codes else [x["code"] for x in cm.cartes(d)])
+            try:
+                with open(os.path.join(d, "extraction.json"), encoding="utf-8") as f:
+                    a_decocher |= set(json.load(f).get("a_decocher", []) or [])
+            except (OSError, ValueError):
+                pass
+        nomenc -= a_decocher           # ex. RGE ALTI 5 m du Paysage éolien (relief : BD ALTI 25 m)
+        plafonds = ex.plafonds_tampon(ms.dossier_modeles())
+        self.sources = ex.sources_disponibles()
+        candidats = [s for s in self.sources if s["groupe"] != "Tables" and s["nomenclature"] in nomenc
+                     and s["nomenclature"] not in plafonds]
+        absentes, a_refaire, couvertes = [], [], []
+        for s in candidats:
+            cible = ex.fichier_cible(racine, s)
+            if not os.path.exists(cible):
+                absentes.append(s)
+            elif ea.couvre(cible, s["nomenclature"], rect) or ea.deja_couverte(p, s["nomenclature"], rect):
+                couvertes.append(s)
+            else:
+                a_refaire.append(s)
+        taille = "%.1f × %.1f km" % (rect.width() / 1000.0, rect.height() / 1000.0)
+        self.journal.clear()
+        self.log("Compléter les données sur l'emprise de l'AEPE : AEPE et cartes principales (%s) + %s km"
+                 % (taille, ea.MARGE_KM))
+        for s in couvertes:
+            self.log("   = %s : couvre déjà l'emprise, conservée" % s["nom"])
+        if not absentes and not a_refaire:
+            self.log("Toutes les données des cartes couvrent déjà l'emprise de l'AEPE : rien à télécharger.")
+            QMessageBox.information(self, "EPES", "Toutes les données des cartes couvrent déjà l'emprise de l'AEPE.")
+            return True
+
+        def liste(l):
+            return "\n".join("  - %s" % s["nom"] for s in l[:15]) + ("\n  … (%d de plus)" % (len(l) - 15) if len(l) > 15 else "")
+        texte = ("Téléchargement sur l'EMPRISE DE L'AEPE : AEPE et cartes principales (%s), + %s km.\n\n"
+                 % (taille, ea.MARGE_KM))
+        if a_refaire:
+            texte += ("Données présentes qui ne couvrent pas toute l'emprise, REMPLACÉES par un nouveau "
+                      "téléchargement (%d) :\n%s\n\n" % (len(a_refaire), liste(a_refaire)))
+        if absentes:
+            texte += "Données absentes, téléchargées puis ajoutées au projet (%d) :\n%s\n\n" % (len(absentes), liste(absentes))
+        texte += ("Conservées (couvrent déjà l'emprise) : %d.\nLe projet reste ouvert. La couche du consultant, la "
+                  "ZVI et les données déposées à la main ne sont pas touchées. Ensuite : couches rechargées et "
+                  "calculs refaits (relief, villes-carrefours, étiquettes, statistiques).\n\nContinuer ?" % len(couvertes))
+        if QMessageBox.question(self, "EPES – emprise de l'AEPE", texte) != QMessageBox.Yes:
+            return False
+        # rasters (MNT) : la couche ouverte est détachée de son fichier (copie .ancien_<date>) le temps du
+        # téléchargement ; un raster hors projet est mis de côté et remis en place si le téléchargement échoue
+        date = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        self.mis_de_cote, self.detaches = {}, {}
+        for s in list(a_refaire):
+            cible = ex.fichier_cible(racine, s)
+            if not cible.lower().endswith(".tif"):
+                continue
+            lyrs = ea.couches_du_fichier(p, cible)
+            try:
+                if not lyrs:
+                    self.mis_de_cote[cible] = ex.mettre_de_cote(cible)
+                    continue
+                sauve = "%s.ancien_%s" % (cible, date)
+                shutil.copy2(cible, sauve)
+                for l in lyrs:
+                    l.setDataSource(sauve, l.name(), "gdal")
+                QgsApplication.processEvents()
+                if ex.supprimer(cible):
+                    self.detaches[cible] = (sauve, [l.id() for l in lyrs])
+                    continue
+                for l in lyrs:
+                    l.setDataSource(cible, l.name(), "gdal")
+                raise OSError("fichier verrouillé")
+            except OSError as e:
+                self.log("   %s : non remplacé (%s ; fermez les autres logiciels qui l'utilisent ou attendez la "
+                         "fin de la synchronisation OneDrive, puis relancez)" % (s["nom"], e))
+                a_refaire.remove(s)
+        if not absentes and not a_refaire:
+            return False
+        try:
+            emprise = ea.polygone_temporaire(rect)
+        except Exception as e:
+            return self._erreur("Emprise de téléchargement impossible à préparer : %s" % e)
+        self.forcer = {s["nomenclature"] for s in a_refaire}
+        self.recalculer = False
+        self.mode = "aepe"
+        self.zip_prov = "ogr"
+        self.contexte = {"racine": racine, "rect": rect, "absentes": absentes, "a_refaire": a_refaire,
+                         "debut": datetime.datetime.now().timestamp() - 2}
+        self.completer_apres = False
+        self.zone_libelle = "l'emprise de l'AEPE (%s + %s km)" % (taille, ea.MARGE_KM)
+        return self._lancer_extraction(emprise, ea.MARGE_KM, racine, absentes + a_refaire, "Emprise AEPE")
+
+    def _apres_aepe(self):
+        """Après le téléchargement sur l'emprise de l'AEPE : rasters rebranchés, couches rechargées, dérivations,
+        couches nouvelles ajoutées (Compléter), calculs refaits."""
+        import shutil
+        from . import emprise_aepe as ea
+        from . import mise_a_jour as mj
+        p = QgsProject.instance()
+        c = self.contexte
+        racine = c["racine"]
+        for cible, (sauve, ids) in getattr(self, "detaches", {}).items():
+            if not os.path.exists(cible):
+                shutil.copy2(sauve, cible)
+                self.log("%s : nouveau téléchargement en échec, ancien fichier remis en place" % os.path.basename(cible))
+            else:
+                self.log("%s : remplacé (ancien fichier gardé : %s)" % (os.path.basename(cible), os.path.basename(sauve)))
+            for i in ids:
+                l = p.mapLayer(i)
+                if l is not None:
+                    l.setDataSource(cible, l.name(), "gdal")
+        self.detaches = {}
+        remplacees = [ex.fichier_cible(racine, s) for s in c["a_refaire"]]
+        for cible in remplacees:
+            if not cible.lower().endswith(".tif"):
+                ea.recharger(p, cible)
+        try:
+            for m in mj.refaire_derivations(p, {s["nomenclature"] for s in c["a_refaire"]}):
+                self.log(m)
+            arrivees = [s for s in c["absentes"] if os.path.exists(ex.fichier_cible(racine, s))]
+            if arrivees:
+                self.log("Ajout au projet des données arrivées (%d)…" % len(arrivees))
+                ok, msgs = mj.completer_projet()
+                for m in msgs:
+                    self.log(m)
+            self.log("Recalcul avec les aires d'étude…")
+            ok, msgs = mj.mettre_a_jour_calculs()
+            for m in msgs:
+                self.log(m)
+            ea.noter(p, c["rect"])
+            recues = [s["nomenclature"] for s in c["absentes"] + c["a_refaire"]
+                      if os.path.exists(ex.fichier_cible(racine, s))
+                      and os.path.getmtime(ex.fichier_cible(racine, s)) >= c["debut"]]
+            ea.noter_emprises(p, recues, c["rect"])
+            self.log("Données complétées sur l'emprise de l'AEPE. Pensez à enregistrer le projet.")
+        except Exception as e:
+            self.log("ERREUR : %s" % e)
+            QMessageBox.critical(self, "EPES", "Erreur après le téléchargement :\n%s" % e)
+        finally:
+            self.mode = None
+            self._occupe(False)
+            self._rafraichir_maj()
 
     def _telecharger_projet(self):
         e = getattr(self, "etat_maj", None)
@@ -791,7 +969,7 @@ class DialogueGeneration(QDialog):
                   self.lst_sources, self.arbre_cartes):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
-        for b in getattr(self, "boutons_maj", []) + ([self.bt_dl_maj] if hasattr(self, "bt_dl_maj") else []):
+        for b in getattr(self, "boutons_maj", []) + [getattr(self, x) for x in ("bt_dl_maj", "bt_aepe") if hasattr(self, x)]:
             b.setEnabled(not oui and getattr(self, "etat_maj", None) is not None)
         self.barre.setRange(0, 0 if oui else 1)
         if oui:
@@ -939,7 +1117,9 @@ class DialogueGeneration(QDialog):
         # périmètre par donnée : celui saisi, plafonné pour les données propres à un modèle plafonné (EIE : 1 km)
         plafonds = ex.plafonds_tampon(ms.dossier_modeles())
         km_de = {s["nomenclature"]: min(km, plafonds.get(s["nomenclature"], km)) for s in selection}
-        self.log("%s – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (titre, len(selection), km))
+        zone = getattr(self, "zone_libelle", None) or "la ZIP + %s km" % km
+        self.zone_libelle = None
+        self.log("%s – Téléchargement de %d donnée(s) sur %s…" % (titre, len(selection), zone))
         for s in selection:
             self.log("   · %s%s" % (s["nom"], "" if km_de[s["nomenclature"]] == km
                                     else "  (donnée propre à l'EIE : ZIP + %s km)" % km_de[s["nomenclature"]]))
@@ -1134,6 +1314,8 @@ class DialogueGeneration(QDialog):
         self._marquer_presentes()
         if self.mode == "creation":
             self._assembler()
+        elif self.mode == "aepe":
+            self._apres_aepe()
         else:
             self._occupe(False)
             if getattr(self, "completer_apres", False):

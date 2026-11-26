@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.20)
+# EPES – Création de projet de mission (prototype 0.5.21)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :

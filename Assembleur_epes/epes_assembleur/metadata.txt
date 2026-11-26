@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : le fichier de la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.23
+version=0.5.24
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.23 (26/11/2026) : choix des cartes — seules les données des cartes cochées sont cochées d'office : les groupes de cartes encore sans thème ni mise en page (ex. 1-3-17 Sylviculture, 1-3-21 Topographie) ne sont plus repris avec une autre carte ; données « à cocher » du modèle limitées à celles qui servent une carte cochée (toutes si le modèle entier est choisi) ; une donnée en échec au dernier téléchargement n'est recochée que si une carte cochée en a besoin.
+changelog=0.5.24 (26/11/2026) : choix des cartes plus lisible — les données cochées par les cartes sont placées en tête de l'onglet Données ; résumé sous la liste des cartes et en tête de l'onglet Données (nombre de données cochées, à télécharger, déjà présentes), mis à jour à chaque case cochée.
+  0.5.23 (26/11/2026) : choix des cartes — seules les données des cartes cochées sont cochées d'office : les groupes de cartes encore sans thème ni mise en page (ex. 1-3-17 Sylviculture, 1-3-21 Topographie) ne sont plus repris avec une autre carte ; données « à cocher » du modèle limitées à celles qui servent une carte cochée (toutes si le modèle entier est choisi) ; une donnée en échec au dernier téléchargement n'est recochée que si une carte cochée en a besoin.
   0.5.22 (26/11/2026) : bouton « Mettre à jour depuis le modèle » (onglet Mettre à jour) — compare l'empreinte du modèle gardée dans le projet à sa création avec le modèle du plugin et propose, à cocher, les changements du modèle (styles, noms et sources de couches, thèmes, mises en page, gabarits, variables, cartes ajoutées) ; ce que le modèle n'a pas changé n'est jamais touché ; style remplacé gardé en style nommé, copie des mises en page remplacées ; empreinte du modèle enregistrée dans chaque projet créé.
   0.5.21 (26/11/2026) : modèles EIE éolien, EIE PV et Paysage PV v0.3 — couches nommées selon la nomenclature du Listing données (carteaux_aep, carteaux_aep_ppr, carteaux_aep_ppe, georisques_alea_cavites_souterraines, bdcarthage_troncon, bdtopage_plan_deau, bdtopo_route au lieu de dgs_carteaux_*, Cavites_souterraines, Bd_carthage_cours_d_eau, Bd_Topage_plan_d_eau et de couches sans nom).
   0.5.20 (26/11/2026) : choix des cartes — onglet « Cartes » à côté de « Données » (cartes des 4 modèles, celles du modèle choisi cochées d'office, ajout et retrait possibles), modèle « À la carte » (aucune carte d'office, nom du projet à saisir) ; seules les couches, thèmes et mises en page des cartes cochées sont créés ; projet mêlant plusieurs modèles : un groupe par modèle, noms en double suffixés ; données cochées d'après les cartes ; Compléter et état des données par modèle et par carte.

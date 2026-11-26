@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : le fichier de la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.5.19
+version=0.5.20
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.5.19 (26/11/2026) : WFS de la Géoplateforme (BD TOPO, urbanisme, avis du gestionnaire) téléchargés par pages explicites, 4 à la fois, en même temps que les autres sources (bâti à 20 km : environ 7 min auparavant) ; donnée écrite seulement si toutes les entités annoncées sont reçues (pages contrôlées, redemandées, coupées si besoin) ; sinon repli sur l'extracteur.
+changelog=0.5.20 (26/11/2026) : choix des cartes — onglet « Cartes » à côté de « Données » (cartes des 4 modèles, celles du modèle choisi cochées d'office, ajout et retrait possibles), modèle « À la carte » (aucune carte d'office, nom du projet à saisir) ; seules les couches, thèmes et mises en page des cartes cochées sont créés ; projet mêlant plusieurs modèles : un groupe par modèle, noms en double suffixés ; données cochées d'après les cartes ; Compléter et état des données par modèle et par carte.
+  0.5.19 (26/11/2026) : WFS de la Géoplateforme (BD TOPO, urbanisme, avis du gestionnaire) téléchargés par pages explicites, 4 à la fois, en même temps que les autres sources (bâti à 20 km : environ 7 min auparavant) ; donnée écrite seulement si toutes les entités annoncées sont reçues (pages contrôlées, redemandées, coupées si besoin) ; sinon repli sur l'extracteur.
   0.5.18 (25/11/2026) : ZIP choisie dans un dossier (sélecteur de fichier .shp, .gpkg, .geojson…) au lieu d'une couche du projet QGIS ; choix de la couche si le fichier en contient plusieurs ; contrôle polygone et entités ; dernier dossier mémorisé ; zip.shp de 4-DATA VECTEUR/Projet proposé quand le dossier de la mission est choisi en premier.
   0.5.17 (25/11/2026) : données propres à l'EIE téléchargées sur ZIP + 1 km au plus (cartes à 500 m + marge), quel que soit le périmètre saisi ; une donnée aussi utilisée par un autre modèle (Paysage…) garde le périmètre saisi (extraction.json › tampon_max_km).
   0.5.16 (25/11/2026) : trois nouveaux modèles « 03 - État initial », un par Segment / Produit / Chapitre — EIE éolien (_{code}_ei_eie_eolien.qgz) et EIE PV (_{code}_ei_eie_pv.qgz) dans 3_Etat_Initial/MP-MH, cartes à 500 m autour de la ZIP ; Paysage PV (_{code}_ei_paysage_pv.qgz) dans 3_Etat_Initial/Paysage, même fonctionnement que l'éolien avec la seule AEPE ; dérivation « tampon » (tampon de 500 m autour du bâti, calculé à la création) ; contrôle de couverture sans les gabarits GALET.

@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.19)
+# EPES – Création de projet de mission (prototype 0.5.20)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -52,7 +52,12 @@ affichées) ; si elle arrive après la création, **Compléter le projet** l'ajo
      (proposé automatiquement à partir de l'emplacement de la ZIP ; inversement, si le dossier de la
      mission est choisi en premier, `4-DATA VECTEUR/Projet/zip.shp` est proposé quand il existe) ;
    - code mission, nom du projet, client (variables des cartouches) ;
-   - **Projet à créer** : proposé dans `8-PROJETS QGIS/3_Etat_Initial/Paysage/_<code>_ei_paysage.qgz`.
+   - **Projet à créer** : proposé d'après le modèle (ex. `8-PROJETS QGIS/3_Etat_Initial/Paysage/_<code>_ei_paysage.qgz`) ;
+     **« À la carte »** : aucun nom proposé, à saisir à chaque fois.
+   - **Cartes** (onglet, à côté de « Données ») : les cartes des modèles embarqués, par modèle. Celles du modèle
+     choisi sont cochées d'office ; on peut en décocher et en ajouter d'autres modèles. Le modèle
+     **« À la carte (choisir les cartes) »** ne coche rien d'office. Les données cochées de l'onglet « Données »
+     suivent les cartes cochées (on peut toujours en ajouter ou en retirer à la main ensuite).
 4. **Données** : la liste reprend les sources de l'extracteur EPES (intégré au plugin). Les données
    utilisées par le modèle sont cochées d'office ; on peut en ajouter. Les données déjà présentes
    dans la mission sont signalées « déjà présente, conservée » : **elles ne sont jamais écrasées
@@ -120,6 +125,25 @@ absentes, **sans créer de projet**. La liste signale :
 
 Les nouvelles données sont prises en compte à la prochaine création de projet (l'ajout dans un
 projet déjà créé viendra avec la fonction de mise à jour).
+
+## Choix des cartes (0.5.20)
+
+- Pour chaque modèle retenu, seules sont créées les mises en page et les thèmes des cartes cochées, et les couches
+  utiles : couches hors des groupes de cartes (projet, administratif, fonds, gabarits), couches affichées par les
+  cartes cochées (thème, groupe de la carte), couches citées par leurs mises en page, puis, de proche en proche,
+  par les styles et les jointures (module `cartes.py`). Les calculs ne sont faits que si leur couche est créée
+  (ex. réseau routier seulement avec 2-3-04). Une couche affichée par une carte cochée mais rangée dans le groupe
+  d'une carte non cochée garde sa place et le nom de ce groupe (thèmes inchangés).
+- Un seul modèle avec toutes ses cartes : génération identique aux versions précédentes.
+- Plusieurs modèles : un groupe de tête par modèle (« Paysage éolien », « EIE éolien »…), qui garde ses propres
+  couches et styles (une donnée commune peut donc apparaître une fois par modèle). Un thème ou une mise en page
+  dont le nom existe déjà (ex. 1-3-01 en EIE éolien et en EIE PV) reçoit le nom du modèle entre crochets
+  (« … [EIE PV] ») ; la carte de la mise en page suit le thème renommé. Les variables du projet et les gabarits
+  GALET viennent du premier modèle (le modèle choisi, sinon le premier modèle coché) ; une variable qui lui
+  manque est complétée par les suivants.
+- Le projet garde le choix dans les variables `@epes_modeles` et `@epes_cartes` : « Compléter le projet » et
+  l'état des données (onglet « Mettre à jour ») traitent chaque modèle du projet, limité à ses cartes. Le
+  dossier de mission est retrouvé en remontant depuis le projet jusqu'au dossier qui contient `4-DATA VECTEUR`.
 
 ## Ce que fait la génération
 
@@ -251,6 +275,9 @@ fichier daté).
 - Le projet courant est fermé sans enregistrement (confirmation demandée s'il a été modifié).
 
 ## Limites connues
+
+- Projet mêlant plusieurs modèles : « Recalculer avec les aires d'étude » et « Labels des communes » ne portent
+  que sur le premier modèle du projet (variable `@epes_modele`).
 
 - Relief sur le littoral : bornes de l'analyse thématique et points haut / bas calculés sur l'emprise
   d'étude limitée aux communes (terres, `calculs.json` › `relief.masque_terre`) ; courbes de niveau à partir de

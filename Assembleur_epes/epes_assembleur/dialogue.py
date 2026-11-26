@@ -28,7 +28,8 @@ CLE_REGLAGES = "epes_assembleur/"
 FILTRE_ZIP = ("Couches vectorielles (*.shp *.gpkg *.geojson *.json *.kml *.sqlite *.tab);;"
               "Shapefile (*.shp);;GeoPackage (*.gpkg);;Tous les fichiers (*.*)")
 ZIP_PAR_DEFAUT = os.path.join("4-DATA VECTEUR", "Projet", "zip.shp")
-A_LA_CARTE = "__a_la_carte__"       # entrée « À la carte » de la liste des modèles
+A_LA_CARTE = "__a_la_carte__"
+RX_CODE_MISSION = re.compile(r"^(\d{8})(?!\d)")    # N° de mission en tête du nom du dossier (8 chiffres)       # entrée « À la carte » de la liste des modèles
 
 
 def lire_distance(txt):
@@ -50,6 +51,7 @@ class DialogueGeneration(QDialog):
         self._construire()
         self._charger_modeles()
         self._zip_change()
+        self._afficher_code()
         for m in ex.identifiants_manquants():
             self.log("Info extracteur : " + m)
         self.onglets.setCurrentIndex(onglet)
@@ -106,10 +108,11 @@ class DialogueGeneration(QDialog):
         self.fw_racine.fileChanged.connect(self._proposer_zip)
         self.fw_racine.fileChanged.connect(self._marquer_presentes)
         f2.addRow("Dossier de la mission :", self.fw_racine)
-        self.le_code = QLineEdit()
-        self.le_code.setPlaceholderText("ex. 10014563")
-        self.le_code.textChanged.connect(self._proposer_sortie)
-        f2.addRow("Code mission :", self.le_code)
+        # N° de mission : 8 chiffres en tête du nom du dossier de mission (ex. « 10009560 - Largeasse »)
+        self.lb_code = QLabel()
+        self.lb_code.setWordWrap(True)
+        self.fw_racine.fileChanged.connect(self._afficher_code)
+        f2.addRow("N° de mission :", self.lb_code)
         self.le_nom = QLineEdit()
         f2.addRow("Nom du projet :", self.le_nom)
         self.le_client = QLineEdit()
@@ -723,14 +726,27 @@ class DialogueGeneration(QDialog):
             if os.path.isdir(os.path.join(d, "4-DATA VECTEUR")):
                 if os.path.normcase(os.path.abspath(self.fw_racine.filePath() or "")) != os.path.normcase(d):
                     self.fw_racine.setFilePath(d)
-                m = re.search(r"(\d{8})", os.path.basename(d))
-                if m and not self.le_code.text():
-                    self.le_code.setText(m.group(1))
                 break
             parent = os.path.dirname(d)
             if parent == d:
                 break
             d = parent
+
+    def code_mission(self):
+        """N° de mission : 8 chiffres au début du nom du dossier de mission, sinon ""."""
+        nom = os.path.basename(os.path.normpath(self.fw_racine.filePath() or ""))
+        m = RX_CODE_MISSION.match(nom)
+        return m.group(1) if m else ""
+
+    def _afficher_code(self, *a):
+        code = self.code_mission()
+        if code:
+            self.lb_code.setText(code)
+        elif self.fw_racine.filePath():
+            self.lb_code.setText("<span style='color:#b35900'>introuvable : le nom du dossier de la mission doit "
+                                 "commencer par le N° à 8 chiffres (ex. « 10009560 - … »)</span>")
+        else:
+            self.lb_code.setText("<span style='color:#777'>lu dans le nom du dossier de la mission</span>")
 
     def _proposer_zip(self, *a):
         """Dossier de mission choisi et ZIP vide : proposer <mission>/4-DATA VECTEUR/Projet/zip.shp s'il existe."""
@@ -759,7 +775,7 @@ class DialogueGeneration(QDialog):
         if not racine:
             return
         conf = self._lire_modele("projet.json") or {}
-        code = self.le_code.text().strip() or "100xxxxx"
+        code = self.code_mission() or "100xxxxx"
         nom = conf.get("nom_projet", "_{code_mission}_projet.qgz").replace("{code_mission}", code)
         self.sortie_proposee = os.path.join(racine, conf.get("dossier_projet", ""), nom)
         self.fw_sortie.setFilePath(self.sortie_proposee)
@@ -1047,6 +1063,12 @@ class DialogueGeneration(QDialog):
             return self._erreur("Indiquez le projet à créer (nom à saisir pour un projet « À la carte »).")
         if not sortie.lower().endswith(".qgz"):
             sortie += ".qgz"
+        if not self.code_mission():
+            rep = QMessageBox.question(self, "EPES", "N° de mission introuvable : le nom du dossier de la mission "
+                                       "ne commence pas par 8 chiffres (ex. « 10009560 - … »).\n\nLa variable "
+                                       "@code_mission restera vide. Continuer ?")
+            if rep != QMessageBox.Yes:
+                return False
         if os.path.exists(sortie):
             return self._erreur("Le projet existe déjà :\n%s\n\nIl n'est jamais écrasé. Choisissez un autre nom." % sortie)
         if QgsProject.instance().isDirty():
@@ -1184,7 +1206,7 @@ class DialogueGeneration(QDialog):
             prj.setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
             os.makedirs(os.path.dirname(c["sortie"]), exist_ok=True)
             prj.setFileName(c["sortie"])
-            valeurs = {"code_mission": self.le_code.text().strip(),
+            valeurs = {"code_mission": self.code_mission(),
                        "nom_projet_epes": self.le_nom.text().strip(),
                        "nom_client": self.le_client.text().strip()}
             rapports = []

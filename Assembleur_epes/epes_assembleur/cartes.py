@@ -1,0 +1,151 @@
+# -*- coding: utf-8 -*-
+"""
+Choix des cartes à la création (plugin 0.5.20).
+
+Un modèle (dossier de composants) décrit ses cartes dans cartes.json (code, thème, mises en page, couches).
+Ce module donne, pour un modèle et une sélection de cartes :
+  - les couches à créer : toutes celles qui ne servent qu'à des cartes NON retenues sont écartées ; sont toujours
+    gardées les couches hors des groupes de cartes (projet, administratif, fonds, gabarits…), celles des cartes
+    retenues (cartes.json, groupe de la carte dans l'arbre), celles citées par leurs thèmes et mises en page, et,
+    de proche en proche, celles citées par les styles et les jointures des couches gardées ;
+  - l'arbre élagué (groupes des cartes non retenues retirés) ;
+  - les thèmes et mises en page à créer.
+Aucun fichier du modèle n'est modifié.
+"""
+import json
+import os
+import re
+import xml.etree.ElementTree as ET
+
+RX_JETON = re.compile(r"\{\{lyr:([^}]+)\}\}")
+MOTS = {"eie": "EIE", "paysage": "Paysage", "mnb": "MNB", "eolien": "éolien", "pv": "PV", "ei": "",
+        "milieu": "Milieu", "naturel": "naturel", "humain": "humain"}
+
+
+def _json(dossier, nom, defaut):
+    try:
+        with open(os.path.join(dossier, nom), encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return defaut
+
+
+def libelle_modele(dossier):
+    """« EIE éolien », « Paysage PV »… d'après le nom du dossier de composants (eie_eolien_ei…)."""
+    nom = os.path.basename(os.path.normpath(dossier))
+    mots = [MOTS.get(m, m) for m in nom.split("_")]
+    return " ".join(m for m in mots if m) or nom
+
+
+def cartes(dossier):
+    """Cartes du modèle : [{"code", "theme", "titre", "mises_en_page", "couches"}] dans l'ordre de cartes.json."""
+    res = []
+    for c in _json(dossier, "cartes.json", []):
+        titre = c["theme"].split(" - ", 1)[1] if " - " in c["theme"] else c["theme"]
+        res.append({"code": c["code"], "theme": c["theme"], "titre": titre,
+                    "mises_en_page": c.get("mises_en_page", []),
+                    # couches affichées par la carte (le thème enregistre aussi les couches masquées)
+                    "couches": [x["cle"] for x in c.get("couches", []) if x.get("visible", True)]})
+    return res
+
+
+def _themes_xml(dossier):
+    chemin = os.path.join(dossier, "themes.xml")
+    if not os.path.exists(chemin):
+        return None
+    return ET.parse(chemin).getroot()
+
+
+def _jetons_fichier(dossier, rel):
+    try:
+        with open(os.path.join(dossier, rel), encoding="utf-8") as f:
+            return set(RX_JETON.findall(f.read()))
+    except Exception:
+        return set()
+
+
+def plan(dossier, codes):
+    """Ce qu'il faut créer pour les cartes `codes` du modèle `dossier`.
+    Retourne {"couches": set de clés, "themes": set de noms, "mises_en_page": set de fichiers (relatifs),
+              "groupes_exclus": set de noms de groupes de cartes à retirer de l'arbre}."""
+    toutes = cartes(dossier)
+    codes = set(codes)
+    retenues = [c for c in toutes if c["code"] in codes]
+    themes_retenus = {c["theme"] for c in retenues}
+    themes_exclus = {c["theme"] for c in toutes} - themes_retenus
+    couches = _json(dossier, "couches.json", [])
+    par_cle = {c["cle"]: c for c in couches}
+    arbre = _json(dossier, "arbre.json", [])
+
+    garder = set()
+
+    def parcourir(noeuds, exclu):
+        for n in noeuds:
+            if n["type"] == "groupe":
+                parcourir(n["enfants"], exclu or n["nom"] in themes_exclus)
+            elif not exclu:
+                garder.add(n["cle"])
+    parcourir(arbre, False)
+
+    for c in retenues:
+        garder |= set(c["couches"])
+    meps = {m for c in retenues for m in c["mises_en_page"]}
+    # mises en page hors cartes (gabarits GALET…) : gardées
+    toutes_meps = {m for c in toutes for m in c["mises_en_page"]}
+    dossier_mep = os.path.join(dossier, "mises_en_page")
+    if os.path.isdir(dossier_mep):
+        for f in os.listdir(dossier_mep):
+            rel = "mises_en_page/" + f
+            if f.endswith(".qpt") and rel not in toutes_meps:
+                meps.add(rel)
+    for m in meps:
+        garder |= _jetons_fichier(dossier, m)
+    racine = _themes_xml(dossier)
+    if racine is not None:
+        for p in racine.iter("visibility-preset"):
+            if p.get("name") in themes_retenus:
+                for lay in p.iter("layer"):
+                    if lay.get("visible", "1") == "1":
+                        garder |= set(RX_JETON.findall(lay.get("id", "")))
+    # de proche en proche : styles, variantes et jointures des couches gardées
+    vus = set()
+    while True:
+        nouveaux = [k for k in garder if k not in vus and k in par_cle]
+        if not nouveaux:
+            break
+        for k in nouveaux:
+            vus.add(k)
+            c = par_cle[k]
+            for rel in [c.get("style")] + list((c.get("variantes") or {}).values()):
+                if rel:
+                    garder |= _jetons_fichier(dossier, rel)
+            for j in c.get("jointures") or []:
+                garder.add(j.get("joinLayerId"))
+    garder &= set(par_cle)
+    return {"couches": garder, "themes": themes_retenus, "mises_en_page": meps, "groupes_exclus": themes_exclus}
+
+
+def arbre_elague(arbre, groupes_exclus, couches):
+    """Copie de l'arbre sans les couches non créées. Le groupe d'une carte non retenue disparaît, sauf s'il porte une
+    couche affichée par une carte retenue (elle reste à sa place, son groupe garde son nom : thèmes inchangés)."""
+    res = []
+    for n in arbre:
+        if n["type"] == "groupe":
+            m = dict(n)
+            m["enfants"] = arbre_elague(n["enfants"], groupes_exclus, couches)
+            if n["nom"] in groupes_exclus and not m["enfants"]:
+                continue
+            res.append(m)
+        elif n["cle"] in couches:
+            res.append(n)
+    return res
+
+
+def nomenclatures(dossier, codes):
+    """Données de l'extracteur utilisées par les cartes retenues (pour cocher l'onglet Données)."""
+    from .extraction import nomenclatures_du_modele
+    p = plan(dossier, codes)
+    couches = [c for c in _json(dossier, "couches.json", []) if c["cle"] in p["couches"]]
+    deriv = _json(dossier, "derivations.json", {})
+    deriv = [d for d in deriv.get("derivations", []) if d.get("cle") in p["couches"]] if isinstance(deriv, dict) else []
+    return nomenclatures_du_modele(couches, deriv)

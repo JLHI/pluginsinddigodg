@@ -8,10 +8,11 @@ from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QTabWidget, QToolButton, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import (
-    QgsApplication, QgsCoordinateReferenceSystem, QgsProject, QgsProviderRegistry, QgsVectorLayer, QgsWkbTypes,
+    QgsApplication, QgsCoordinateReferenceSystem, QgsExpressionContextUtils, QgsProject, QgsProviderRegistry,
+    QgsVectorLayer, QgsWkbTypes,
 )
 from qgis.gui import QgsFileWidget
 
@@ -19,6 +20,7 @@ from .assembleur import Assembleur
 from . import extraction as ex
 from . import tables as tb
 from . import wfs_pages as wp
+from . import cartes as cm
 
 ICI = os.path.dirname(__file__)
 DOSSIER_MODELES = os.path.join(ICI, "modeles")
@@ -26,6 +28,7 @@ CLE_REGLAGES = "epes_assembleur/"
 FILTRE_ZIP = ("Couches vectorielles (*.shp *.gpkg *.geojson *.json *.kml *.sqlite *.tab);;"
               "Shapefile (*.shp);;GeoPackage (*.gpkg);;Tous les fichiers (*.*)")
 ZIP_PAR_DEFAUT = os.path.join("4-DATA VECTEUR", "Projet", "zip.shp")
+A_LA_CARTE = "__a_la_carte__"       # entrée « À la carte » de la liste des modèles
 
 
 def lire_distance(txt):
@@ -112,8 +115,38 @@ class DialogueGeneration(QDialog):
         f2.addRow("Projet à créer :", self.fw_sortie)
         lay.addWidget(g2)
 
-        g3 = QGroupBox("Données")
-        v3 = QVBoxLayout(g3)
+        g3 = QGroupBox("Cartes et données")
+        v3g = QVBoxLayout(g3)
+        self.onglets_choix = QTabWidget()
+        v3g.addWidget(self.onglets_choix)
+        # onglet Cartes : cartes de tous les modèles embarqués ; celles du modèle choisi sont cochées d'office
+        pc = QWidget()
+        vc = QVBoxLayout(pc)
+        vc.setContentsMargins(4, 4, 4, 4)
+        aide = QLabel("Cartes du projet : celles du modèle choisi sont cochées d'office ; on peut en retirer et "
+                      "en ajouter d'autres modèles. « À la carte » : aucune carte cochée d'office. "
+                      "Les données de l'onglet « Données » suivent les cartes cochées.")
+        aide.setWordWrap(True)
+        aide.setStyleSheet("color: #555;")
+        vc.addWidget(aide)
+        self.arbre_cartes = QTreeWidget()
+        self.arbre_cartes.setHeaderHidden(True)
+        self.arbre_cartes.setMinimumHeight(150)
+        self.arbre_cartes.itemChanged.connect(self._carte_cochee)
+        vc.addWidget(self.arbre_cartes)
+        hc = QHBoxLayout()
+        for txt, mode in (("Cartes du modèle", "modele"), ("Tout décocher", "rien")):
+            b = QPushButton(txt)
+            b.clicked.connect(lambda _=False, m=mode: self._cocher_cartes(m))
+            hc.addWidget(b)
+        self.lb_cartes = QLabel("")
+        hc.addWidget(self.lb_cartes, 1)
+        vc.addLayout(hc)
+        self.onglets_choix.addTab(pc, "Cartes")
+        pd = QWidget()
+        v3 = QVBoxLayout(pd)
+        v3.setContentsMargins(4, 4, 4, 4)
+        self.onglets_choix.addTab(pd, "Données")
         self.ck_extraction = QCheckBox("Télécharger les données sur la ZIP + périmètre (extracteur EPES intégré)")
         self.ck_extraction.setChecked(True)
         self.ck_extraction.toggled.connect(self.lst_sources_actif)
@@ -134,7 +167,7 @@ class DialogueGeneration(QDialog):
         self.lst_sources.setMinimumHeight(150)
         v3.addWidget(self.lst_sources)
         h3 = QHBoxLayout()
-        for txt, mode in (("Données du modèle", "modele"), ("Tout cocher", "tout"), ("Tout décocher", "rien")):
+        for txt, mode in (("Données des cartes", "modele"), ("Tout cocher", "tout"), ("Tout décocher", "rien")):
             b = QPushButton(txt)
             b.clicked.connect(lambda _=False, m=mode: self._cocher(m))
             h3.addWidget(b)
@@ -342,15 +375,99 @@ class DialogueGeneration(QDialog):
         autre = self.reglages.value(CLE_REGLAGES + "autre_modele", "")
         if autre and os.path.exists(os.path.join(autre, "couches.json")):
             self.cb_modele.addItem(self._libelle(autre, os.path.basename(autre)) + " (dossier externe)", autre)
+        self.cb_modele.addItem("À la carte (choisir les cartes)", A_LA_CARTE)
         self.cb_modele.blockSignals(False)
+        self._charger_cartes()
         self._modele_change()
+
+    def _modeles(self):
+        """Dossiers de composants proposés (liste des modèles, sans « À la carte »)."""
+        return [self.cb_modele.itemData(i) for i in range(self.cb_modele.count())
+                if self.cb_modele.itemData(i) != A_LA_CARTE]
+
+    def _charger_cartes(self):
+        """Onglet Cartes : un nœud par modèle, une case par carte. Sources supplémentaires de tous les modèles
+        ajoutées à la liste des données (une carte d'un autre modèle peut en avoir besoin)."""
+        self.arbre_cartes.blockSignals(True)
+        self.arbre_cartes.clear()
+        self.cfg_extraction = {}
+        for d in self._modeles():
+            try:
+                with open(os.path.join(d, "extraction.json"), encoding="utf-8") as f:
+                    e = json.load(f)
+            except Exception:
+                e = {}
+            self.cfg_extraction[d] = e
+            ex.ajouter_sources(e.get("sources_supplementaires", []))
+            ex.ajouter_tables(e.get("tables_supplementaires", []))
+            top = QTreeWidgetItem(["%s – %d cartes" % (cm.libelle_modele(d), len(cm.cartes(d)))])
+            top.setFlags(top.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsAutoTristate)
+            top.setData(0, Qt.UserRole, (d, None))
+            for c in cm.cartes(d):
+                it = QTreeWidgetItem(["%s – %s" % (c["code"], c["titre"])])
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setData(0, Qt.UserRole, (d, c["code"]))
+                it.setCheckState(0, Qt.Unchecked)
+                top.addChild(it)
+            self.arbre_cartes.addTopLevelItem(top)
+        self.arbre_cartes.blockSignals(False)
+        self.sources = ex.sources_disponibles()
+
+    def _items_cartes(self):
+        for i in range(self.arbre_cartes.topLevelItemCount()):
+            top = self.arbre_cartes.topLevelItem(i)
+            for j in range(top.childCount()):
+                yield top, top.child(j)
+
+    def cartes_cochees(self):
+        """{dossier du modèle: [codes cochés]} dans l'ordre des modèles et des cartes."""
+        res = {}
+        for top, it in self._items_cartes():
+            if it.checkState(0) == Qt.Checked:
+                d, code = it.data(0, Qt.UserRole)
+                res.setdefault(d, []).append(code)
+        return res
+
+    def _cocher_cartes(self, mode):
+        modele = self.cb_modele.currentData()
+        self.arbre_cartes.blockSignals(True)
+        for top, it in self._items_cartes():
+            d, _ = it.data(0, Qt.UserRole)
+            it.setCheckState(0, Qt.Checked if mode == "modele" and d == modele else Qt.Unchecked)
+        for i in range(self.arbre_cartes.topLevelItemCount()):
+            top = self.arbre_cartes.topLevelItem(i)
+            top.setExpanded(top.data(0, Qt.UserRole)[0] == modele)
+        self.arbre_cartes.blockSignals(False)
+        self._cartes_changees()
+
+    def _carte_cochee(self, *a):
+        if not getattr(self, "_maj_cartes", False):
+            self._maj_cartes = True
+            try:
+                self._cartes_changees()
+            finally:
+                self._maj_cartes = False
+
+    def _cartes_changees(self):
+        """Données cochées d'office = données des cartes cochées (tous modèles confondus)."""
+        choix = self.cartes_cochees()
+        self.nomenc_modele, self.nomenc_decochees = set(), set()
+        for d, codes in choix.items():
+            e = self.cfg_extraction.get(d, {})
+            self.nomenc_modele |= cm.nomenclatures(d, codes) | set(e.get("a_cocher", []))
+            self.nomenc_decochees |= set(e.get("a_decocher", []))
+        self.nomenc_modele -= self.nomenc_decochees    # données remplacées par une autre source (ex. BD ALTI)
+        n = sum(len(v) for v in choix.values())
+        self.lb_cartes.setText("%d carte(s) cochée(s) dans %d modèle(s)" % (n, len(choix)) if n else "aucune carte cochée")
+        self._cocher("modele")
+        self._marquer_presentes()
 
     @staticmethod
     def _libelle(chemin, defaut):
         try:
             with open(os.path.join(chemin, "projet.json"), encoding="utf-8") as f:
                 v = json.load(f).get("variables", {})
-            return "%s – v%s" % (v.get("epes_modele", defaut), v.get("epes_modele_version", "?"))
+            return "%s – v%s" % (cm.libelle_modele(chemin), v.get("epes_modele_version", "?"))
         except Exception:
             return defaut
 
@@ -365,31 +482,24 @@ class DialogueGeneration(QDialog):
 
     def _lire_modele(self, nom):
         try:
+            if self.cb_modele.currentData() in (None, A_LA_CARTE):
+                raise ValueError("pas de modèle")
             with open(os.path.join(self.cb_modele.currentData(), nom), encoding="utf-8") as f:
                 return json.load(f)
         except Exception:
             return {} if nom.endswith(("projet.json", "derivations.json", "extraction.json")) else []
 
     def _modele_change(self, *a):
-        deriv = self._lire_modele("derivations.json")
-        deriv = deriv.get("derivations", []) if isinstance(deriv, dict) else []
-        self.nomenc_modele = ex.nomenclatures_du_modele(self._lire_modele("couches.json"), deriv)
-        extra = self._lire_modele("extraction.json")
-        if isinstance(extra, dict):
-            self.nomenc_modele |= set(extra.get("a_cocher", []))
-            self.nomenc_decochees = set(extra.get("a_decocher", []))
-            self.nomenc_modele -= self.nomenc_decochees   # données du modèle remplacées par une autre source
-            ex.ajouter_sources(extra.get("sources_supplementaires", []))
-            ex.ajouter_tables(extra.get("tables_supplementaires", []))
-            self.sources = ex.sources_disponibles()
-        self.lst_sources.clear()
-        for s in self.sources:
-            it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))
-            it.setData(Qt.UserRole, s)
-            it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
-            it.setCheckState(Qt.Checked if s["nomenclature"] in self.nomenc_modele else Qt.Unchecked)
-            self.lst_sources.addItem(it)
-        self._marquer_presentes()
+        if self.lst_sources.count() != len(self.sources):
+            self.lst_sources.clear()
+            for s in self.sources:
+                it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))
+                it.setData(Qt.UserRole, s)
+                it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
+                it.setCheckState(Qt.Unchecked)
+                self.lst_sources.addItem(it)
+        # cartes du modèle cochées d'office (« À la carte » : aucune) ; les données suivent les cartes
+        self._cocher_cartes("modele")
         self._proposer_sortie()
 
     def _cocher(self, mode):
@@ -509,12 +619,26 @@ class DialogueGeneration(QDialog):
 
     def _proposer_sortie(self, *a):
         racine = self.fw_racine.filePath()
+        a_la_carte = self.cb_modele.currentData() == A_LA_CARTE
+        try:
+            self.fw_sortie.lineEdit().setPlaceholderText("nom du projet à saisir (…/8-PROJETS QGIS/…qgz)"
+                                                         if a_la_carte else "")
+        except AttributeError:
+            pass
+        if racine:
+            self.fw_sortie.setDefaultRoot(os.path.join(racine, "8-PROJETS QGIS"))
+        if a_la_carte:
+            # nom saisi à chaque fois : un nom proposé pour un modèle est retiré, un nom saisi est conservé
+            if self.fw_sortie.filePath() and self.fw_sortie.filePath() == getattr(self, "sortie_proposee", None):
+                self.fw_sortie.setFilePath("")
+            return
         if not racine:
             return
         conf = self._lire_modele("projet.json") or {}
         code = self.le_code.text().strip() or "100xxxxx"
         nom = conf.get("nom_projet", "_{code_mission}_projet.qgz").replace("{code_mission}", code)
-        self.fw_sortie.setFilePath(os.path.join(racine, conf.get("dossier_projet", ""), nom))
+        self.sortie_proposee = os.path.join(racine, conf.get("dossier_projet", ""), nom)
+        self.fw_sortie.setFilePath(self.sortie_proposee)
 
     # ------------------------------------------------------------ déroulé
     def _erreur(self, m):
@@ -524,7 +648,7 @@ class DialogueGeneration(QDialog):
     def _occupe(self, oui, telechargement=False):
         self.en_cours = oui
         for w in (self.bt_go, self.bt_relancer, self.fw_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
-                  self.lst_sources, self.ck_extraction):
+                  self.lst_sources, self.ck_extraction, self.arbre_cartes):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
         for b in getattr(self, "boutons_maj", []) + ([self.bt_dl_maj] if hasattr(self, "bt_dl_maj") else []):
@@ -791,11 +915,12 @@ class DialogueGeneration(QDialog):
             return False
         zip_l, km, racine = entree
         sortie = self.fw_sortie.filePath()
-        composants = self.cb_modele.currentData()
-        if not composants:
-            return self._erreur("Aucun modèle disponible.")
+        plan = self._plan()
+        if not plan:
+            return self._erreur("Aucune carte cochée (onglet « Cartes »).")
+        composants = plan[0]["dossier"]
         if not sortie:
-            return self._erreur("Indiquez le projet à créer.")
+            return self._erreur("Indiquez le projet à créer (nom à saisir pour un projet « À la carte »).")
         if not sortie.lower().endswith(".qgz"):
             sortie += ".qgz"
         if os.path.exists(sortie):
@@ -807,7 +932,7 @@ class DialogueGeneration(QDialog):
                 return False
         self.mode = "creation"
         self.contexte = {"zip_source": zip_l.source(), "zip_nom": zip_l.name(), "zip_prov": zip_l.providerType(),
-                         "km": km, "racine": racine, "sortie": sortie, "composants": composants}
+                         "km": km, "racine": racine, "sortie": sortie, "composants": composants, "plan": plan}
         self.zip_prov = zip_l.providerType()
         self.journal.clear()
         selection = self._selection(racine) if self.ck_extraction.isChecked() else []
@@ -900,6 +1025,29 @@ class DialogueGeneration(QDialog):
         if lignes:
             ex.journaliser_controle(racine, lignes)
 
+    def _plan(self):
+        """Modèles à assembler, le modèle choisi en premier (variables du projet, gabarits) : [{"dossier", "cartes"
+        (None = toutes, comportement d'avant 0.5.20), "groupe", "libelle"}]."""
+        choix = self.cartes_cochees()
+        if not choix:
+            return []
+        ordre = sorted(choix, key=lambda d: (d != self.cb_modele.currentData(), self._modeles().index(d)))
+        plusieurs = len(ordre) > 1
+        res = []
+        for d in ordre:
+            toutes = [c["code"] for c in cm.cartes(d)]
+            codes = choix[d]
+            res.append({"dossier": d, "libelle": cm.libelle_modele(d),
+                        "cartes": None if (not plusieurs and codes == toutes) else codes,
+                        "groupe": cm.libelle_modele(d) if plusieurs else None, "codes": codes})
+        return res
+
+    @staticmethod
+    def _decrire(plan):
+        return " + ".join("%s (%s)" % (p["libelle"], "toutes les cartes" if p["cartes"] is None
+                                       else "%d carte(s) : %s" % (len(p["codes"]), ", ".join(p["codes"])))
+                          for p in plan)
+
     def _assembler(self):
         c = self.contexte
         prj = QgsProject.instance()
@@ -907,7 +1055,8 @@ class DialogueGeneration(QDialog):
             zip_copie = QgsVectorLayer(c["zip_source"], c["zip_nom"], c["zip_prov"])
             if not zip_copie.isValid():
                 raise RuntimeError("La source de la ZIP n'est pas lisible.")
-            self.log("2/2 – Création du projet à partir de : %s" % self.cb_modele.currentText())
+            plan = c["plan"]
+            self.log("2/2 – Création du projet : %s" % self._decrire(plan))
             prj.clear()
             prj.setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
             os.makedirs(os.path.dirname(c["sortie"]), exist_ok=True)
@@ -915,16 +1064,28 @@ class DialogueGeneration(QDialog):
             valeurs = {"code_mission": self.le_code.text().strip(),
                        "nom_projet_epes": self.le_nom.text().strip(),
                        "nom_client": self.le_client.text().strip()}
-            rapport = Assembleur(prj, c["composants"], c["racine"], zip_copie, c["km"], valeurs,
-                                 journal=self.log, recalculer=getattr(self, "recalculer", False)).executer()
+            rapports = []
+            for i, pl in enumerate(plan):
+                if len(plan) > 1:
+                    self.log("— %s" % pl["libelle"])
+                rapports.append((pl, Assembleur(prj, pl["dossier"], c["racine"], zip_copie, c["km"], valeurs,
+                                                journal=self.log, recalculer=getattr(self, "recalculer", False),
+                                                cartes=pl["cartes"], groupe=pl["groupe"], suffixe=pl["libelle"],
+                                                principal=(i == 0), controler=(i == len(plan) - 1)).executer()))
+            QgsExpressionContextUtils.setProjectVariable(prj, "epes_cartes", "; ".join(
+                "%s : %s" % (os.path.basename(pl["dossier"]), ",".join(pl["codes"])) for pl in plan))
+            QgsExpressionContextUtils.setProjectVariable(prj, "epes_modeles", ",".join(
+                os.path.basename(pl["dossier"]) for pl in plan))
+            texte = "\n\n".join(("=== %s ===\n" % pl["libelle"] if len(plan) > 1 else "") + r.texte()
+                                 for pl, r in rapports)
             ok = prj.write()
             chemin_rapport = os.path.splitext(c["sortie"])[0] + "_rapport_generation.txt"
             with open(chemin_rapport, "w", encoding="utf-8") as f:
-                f.write("Projet : %s\nModèle : %s\nZIP : %s\nPérimètre : %s km\n\n"
-                        % (c["sortie"], self.cb_modele.currentText(), c["zip_source"], c["km"]))
-                f.write(rapport.texte())
+                f.write("Projet : %s\nModèle(s) et cartes : %s\nZIP : %s\nPérimètre : %s km\n\n"
+                        % (c["sortie"], self._decrire(plan), c["zip_source"], c["km"]))
+                f.write(texte)
             self.log("")
-            self.log(rapport.texte())
+            self.log(texte)
             self.log("\nProjet %s : %s" % ("enregistré" if ok else "NON ENREGISTRÉ", c["sortie"]))
             self.log("Rapport : %s" % chemin_rapport)
             if self.iface:

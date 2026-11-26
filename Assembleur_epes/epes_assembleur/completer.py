@@ -17,17 +17,52 @@ from qgis.core import (
 from qgis.PyQt.QtXml import QDomDocument
 
 from .assembleur import Assembleur
+from . import cartes as cm
+
+
+def selection_projet(projet, dossier_composants):
+    """Cartes retenues pour ce modèle à la création (variable @epes_cartes, plugin 0.5.20 et suivants) et groupe
+    de tête du modèle si le projet en mêle plusieurs. (None, None) pour un projet antérieur : modèle entier."""
+    sc = QgsExpressionContextUtils.projectScope(projet)
+    modeles = [m for m in str(sc.variable("epes_modeles") or "").split(",") if m]
+    nom = os.path.basename(os.path.normpath(dossier_composants))
+    codes = None
+    for part in str(sc.variable("epes_cartes") or "").split(";"):
+        m, _, cs = part.partition(":")
+        if m.strip() == nom:
+            codes = [c.strip() for c in cs.split(",") if c.strip()]
+    return codes, (cm.libelle_modele(dossier_composants) if len(modeles) > 1 else None)
+
+
+def modeles_du_projet(projet, dossier_modeles):
+    """Dossiers de composants des modèles du projet : le premier (@epes_modele), puis les autres (@epes_modeles)."""
+    sc = QgsExpressionContextUtils.projectScope(projet)
+    noms = [str(sc.variable("epes_modele") or "")] + [m for m in str(sc.variable("epes_modeles") or "").split(",") if m]
+    res = []
+    for n in noms:
+        d = os.path.join(dossier_modeles, n)
+        if n and d not in res and os.path.exists(os.path.join(d, "couches.json")):
+            res.append(d)
+    return res
 
 
 class Completeur(Assembleur):
 
     def __init__(self, projet, dossier_composants, racine, zip_couche, tampon_km, journal=None):
-        super().__init__(projet, dossier_composants, racine, zip_couche, tampon_km, {}, journal)
+        codes, groupe = selection_projet(projet, dossier_composants)
+        super().__init__(projet, dossier_composants, racine, zip_couche, tampon_km, {}, journal,
+                         cartes=codes, groupe=groupe, suffixe=cm.libelle_modele(dossier_composants), principal=False)
+        # projet mêlant plusieurs modèles : couches du modèle cherchées dans son groupe de tête
+        racine_arbre = projet.layerTreeRoot()
+        self.depart = next((g for g in racine_arbre.children() if isinstance(g, QgsLayerTreeGroup)
+                            and g.name() == groupe), None) if groupe else None
+        pool = ([n.layer() for n in self.depart.findLayers() if n.layer() is not None] if self.depart is not None
+                else list(projet.mapLayers().values()))
         noms = {}
-        for l in projet.mapLayers().values():
+        for l in pool:
             noms.setdefault(l.name(), []).append(l)
         for c in self.couches:
-            lyr = next((l for l in projet.mapLayers().values() if l.customProperty("epes_cle") == c["cle"]), None)
+            lyr = next((l for l in pool if l.customProperty("epes_cle") == c["cle"]), None)
             if lyr is None and len(noms.get(c["nom"], [])) == 1:
                 lyr = noms[c["nom"]][0]
             if lyr is not None:
@@ -132,7 +167,11 @@ class Completeur(Assembleur):
                     noeud = groupe.insertLayer(pos, lyr)
                     noeud.setItemVisibilityChecked(n["coche"])
                     noeud.setExpanded(n["deplie"])
-        parcourir(self.arbre, self.p.layerTreeRoot())
+        depart = self.depart
+        if depart is None and self.groupe:
+            depart = self.p.layerTreeRoot().addGroup(self.groupe)
+            self.depart = depart
+        parcourir(self.arbre, depart if depart is not None else self.p.layerTreeRoot())
         # couche du modèle hors arbre (cas improbable) : à la racine
         for cle in nouvelles:
             if self.p.layerTreeRoot().findLayer(self.objets[cle].id()) is None:
@@ -158,10 +197,12 @@ class Completeur(Assembleur):
         coll = self.p.mapThemeCollection()
         ids = {self.objets[c].id() for c in nouvelles}
         n = 0
-        for nom in modele.mapThemes():
+        for nom0 in modele.mapThemes():
+            # thème renommé à la création si son nom était déjà pris par un autre modèle du projet
+            nom = "%s [%s]" % (nom0, self.suffixe) if coll.hasMapTheme("%s [%s]" % (nom0, self.suffixe)) else nom0
             if not coll.hasMapTheme(nom):
                 continue
-            ajouts = [r for r in modele.mapThemeState(nom).layerRecords() if r.layer() and r.layer().id() in ids]
+            ajouts = [r for r in modele.mapThemeState(nom0).layerRecords() if r.layer() and r.layer().id() in ids]
             if not ajouts:
                 continue
             etat = coll.mapThemeState(nom)
@@ -214,8 +255,14 @@ def completer_projet(projet=None, journal=None):
         tampon = float(str(QgsExpressionContextUtils.projectScope(p).variable("epes_tampon_km") or "20").replace(",", "."))
     except ValueError:
         tampon = 20.0
-    r = Completeur(p, dc, racine, zipl, tampon, journal).executer()
-    texte = "\n".join(x for x in r.texte().splitlines() if not x.startswith("Couches chargées :"))
-    lignes = texte.replace("Rapport de génération EPES\n==========================", "Complétion du projet EPES\n=========================").splitlines()
+    from .mise_a_jour import DOSSIER_MODELES
+    modeles = modeles_du_projet(p, DOSSIER_MODELES) or [dc]
+    lignes = []
+    for d in modeles:       # projet mêlant plusieurs modèles (choix des cartes) : chacun est complété
+        r = Completeur(p, d, racine, zipl, tampon, journal).executer()
+        texte = "\n".join(x for x in r.texte().splitlines() if not x.startswith("Couches chargées :"))
+        if len(modeles) > 1:
+            lignes.append("— %s" % cm.libelle_modele(d))
+        lignes += texte.replace("Rapport de génération EPES\n==========================", "Complétion du projet EPES\n=========================").splitlines()
     lignes.append("Pensez à enregistrer le projet.")
     return True, lignes

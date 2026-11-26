@@ -173,10 +173,25 @@ def _contexte(p):
         cfg = json.load(f)
     with open(os.path.join(dc, "projet.json"), encoding="utf-8") as f:
         conf = json.load(f)
+    racine = _racine_mission(p, conf)
+    return dc, cfg, conf, racine, _couches_par_cle(p, dc)
+
+
+def _racine_mission(p, conf):
+    """Dossier de mission : premier dossier parent du projet qui contient « 4-DATA VECTEUR » (un projet
+    « À la carte » peut être enregistré ailleurs que dans le dossier du modèle) ; sinon, règle du modèle."""
+    d = os.path.dirname(p.absoluteFilePath())
+    for _ in range(6):
+        if os.path.isdir(os.path.join(d, "4-DATA VECTEUR")):
+            return d
+        parent = os.path.dirname(d)
+        if parent == d:
+            break
+        d = parent
     racine = os.path.dirname(p.absoluteFilePath())
     for _ in conf.get("dossier_projet", "").strip("/").split("/"):
         racine = os.path.dirname(racine)
-    return dc, cfg, conf, racine, _couches_par_cle(p, dc)
+    return racine
 
 
 def _limiter_etiquettes(p, cfg, couches):
@@ -382,14 +397,17 @@ def etat_projet(projet=None):
     e["zip"] = zipl
     aires = couches.get(cfg.get("emprise", {}).get("cle_aires"))
     e["aires"] = aires.featureCount() if aires is not None else None
-    from .completer import Completeur
+    from .completer import Completeur, modeles_du_projet
+    from .cartes import libelle_modele
     lignes = []
-    if zipl is not None:
+    modeles = modeles_du_projet(p, DOSSIER_MODELES) or [dc]
+    for dm in (modeles if zipl is not None else []):
         try:
             tampon = float(str(e["tampon_km"] or "20").replace(",", "."))
         except ValueError:
             tampon = 20.0
-        cp = Completeur(p, dc, racine, zipl, tampon)
+        cp = Completeur(p, dm, racine, zipl, tampon)
+        prefixe = "[%s] " % libelle_modele(dm) if len(modeles) > 1 else ""
         for ch in cp.couches:
             cle, nom = ch["cle"], ch["nom"]
             if ch["origine"].startswith("entrée") or ch.get("origine") == "gabarit":
@@ -413,6 +431,6 @@ def etat_projet(projet=None):
                     statut = "dérivée par Compléter quand sa donnée source est présente"
                 else:
                     statut = "donnée absente du dossier (%s)" % ch["origine"].split(":")[0]
-            lignes.append((nom, statut))
+            lignes.append((prefixe + nom, statut))
     e["couches"] = lignes
     return e, None

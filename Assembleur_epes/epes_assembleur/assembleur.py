@@ -17,7 +17,8 @@ from qgis.core import (
     QgsField,
     QgsFeature, QgsVectorFileWriter, QgsWkbTypes,
     Qgis, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils,
-    QgsFeatureRequest, QgsGeometry, QgsLayerTreeGroup, QgsPrintLayout, QgsProject,
+    QgsFeatureRequest, QgsGeometry, QgsLayerTreeGroup, QgsLayoutItemMap, QgsMapThemeCollection, QgsPrintLayout,
+    QgsProject,
     QgsRasterLayer, QgsReadWriteContext, QgsVectorLayer, QgsVectorLayerJoinInfo,
 )
 
@@ -72,10 +73,16 @@ class Assembleur:
     racine             : racine de la mission (dossier qui contient 4-DATA VECTEUR, 7-PROJETS WINDPRO…)
     zip_couche         : couche polygone de la ZIP (entrée de l'outil)
     tampon_km          : périmètre autour de la ZIP, saisi librement
+    cartes             : codes des cartes à créer (None : toutes les cartes du modèle) — choix des cartes, 0.5.20
+    groupe             : groupe de tête qui reçoit l'arbre du modèle (projet mêlant plusieurs modèles)
+    suffixe            : ajouté aux thèmes et mises en page dont le nom existe déjà dans le projet (ex. « EIE PV »)
+    principal          : premier modèle du projet : variables du projet, gabarits hors cartes (GALET)
+    controler          : contrôle de couverture des cartes (fait une fois, après le dernier modèle)
     """
 
     def __init__(self, projet, dossier_composants, racine, zip_couche, tampon_km,
-                 valeurs_mission=None, journal=None, recalculer=False):
+                 valeurs_mission=None, journal=None, recalculer=False, cartes=None, groupe=None, suffixe=None,
+                 principal=True, controler=True):
         self.recalculer = recalculer      # mode test : refaire les couches calculées existantes
         self.p = projet
         self.dc = dossier_composants
@@ -119,6 +126,16 @@ class Assembleur:
                 self.derivations = {d["cle"]: d for d in json.load(f).get("derivations", [])}
         self.ids = {}       # cle -> id de la couche créée
         self.objets = {}    # cle -> couche
+        # choix des cartes : couches, arbre, thèmes et mises en page limités aux cartes retenues
+        self.groupe, self.suffixe, self.principal, self.controler = groupe, suffixe, principal, controler
+        self.renommes = {}  # thème du modèle -> nom donné dans le projet (nom déjà pris)
+        self.selection = None
+        if cartes is not None:
+            from . import cartes as cm
+            self.selection = cm.plan(self.dc, cartes)
+            self.couches = [c for c in self.couches if c["cle"] in self.selection["couches"]]
+            self.arbre = cm.arbre_elague(self.arbre, self.selection["groupes_exclus"], self.selection["couches"])
+            self.meps_cartes = {m for c in cm.cartes(self.dc) for m in c["mises_en_page"]}
 
     # ------------------------------------------------------------------ outils
     @staticmethod
@@ -153,7 +170,8 @@ class Assembleur:
         self.limiter_etiquettes()
         self.controler_champs()
         self.mises_en_page()
-        self.controle_couverture()
+        if self.controler:
+            self.controle_couverture()
         return self.r
 
     def fichiers_initiaux(self):
@@ -604,7 +622,8 @@ class Assembleur:
                     noeud.setItemVisibilityChecked(n["coche"])
                     noeud.setExpanded(n["deplie"])
 
-        ajouter(racine, self.arbre)
+        parent = racine.addGroup(self.groupe) if self.groupe else racine
+        ajouter(parent, self.arbre)
         # les groupes vides (toutes les données absentes) sont retirés
         def nettoyer(g):
             for e in list(g.children()):
@@ -612,15 +631,35 @@ class Assembleur:
                     nettoyer(e)
                     if not e.children():
                         g.removeChildNode(e)
-        nettoyer(racine)
+        nettoyer(parent)
+        if self.groupe and not parent.children():
+            racine.removeChildNode(parent)
 
     def themes(self):
         chemin = os.path.join(self.dc, "themes.xml")
         if not os.path.exists(chemin):
             return
         d = self.doc(chemin)
-        self.p.mapThemeCollection().readXml(d)
-        self.r.info("Thèmes créés : %d" % len(self.p.mapThemeCollection().mapThemes()))
+        coll = self.p.mapThemeCollection()
+        if self.selection is None and not coll.mapThemes():
+            coll.readXml(d)
+            self.r.info("Thèmes créés : %d" % len(coll.mapThemes()))
+            return
+        # cartes choisies ou projet mêlant plusieurs modèles : thèmes retenus ajoutés un à un, renommés si besoin
+        tmp = QgsMapThemeCollection(self.p)
+        tmp.readXml(d)
+        n = 0
+        for nom in tmp.mapThemes():
+            if self.selection is not None and nom not in self.selection["themes"]:
+                continue
+            nouveau = nom
+            if coll.hasMapTheme(nom):
+                nouveau = "%s [%s]" % (nom, self.suffixe or "2")
+                self.renommes[nom] = nouveau
+            coll.insert(nouveau, tmp.mapThemeState(nom))
+            n += 1
+        self.r.info("Thèmes créés : %d%s" % (n, " (dont %d renommés : nom déjà pris)" % len(self.renommes)
+                                             if self.renommes else ""))
 
     def _departements(self):
         """Départements et régions touchés par la ZIP (si la couche départements est chargée)."""
@@ -662,8 +701,19 @@ class Assembleur:
             vars_["epes_emprise_calculs"] = self.calc[4]
             vars_["epes_emprise_provisoire"] = "1" if self.calc[5] else "0"
         vars_["epes_zip_source"] = self.zip_src
+        existantes = QgsExpressionContextUtils.projectScope(self.p)
         for k, v in vars_.items():
+            if not self.principal:
+                # modèle ajouté : les variables du premier modèle restent ; une variable encore vide ou pointant
+                # vers une couche absente (« absente_… ») est complétée
+                ancien = existantes.variable(k)
+                if ancien not in (None, "") and "absente_" not in str(ancien):
+                    continue
+                if "absente_" in str(v) and ancien not in (None, ""):
+                    continue
             QgsExpressionContextUtils.setProjectVariable(self.p, k, v)
+        if not self.principal:
+            return
         for k in self.conf.get("variables_mission", []):
             if not vars_.get(k) and not k.startswith("epes_"):      # variables epes_ : calculées par le plugin
                 self.r.alertes.append("Variable @%s à renseigner (Projet > Propriétés > Variables)" % k)
@@ -704,6 +754,11 @@ class Assembleur:
         for f in sorted(os.listdir(dossier)):
             if not f.endswith(".qpt"):
                 continue
+            rel = "mises_en_page/" + f
+            if self.selection is not None and rel not in self.selection["mises_en_page"]:
+                continue
+            if not self.principal and rel not in getattr(self, "meps_cartes", {rel}):
+                continue        # gabarits hors cartes (GALET) : déjà apportés par le premier modèle
             d = self.doc(os.path.join(dossier, f))
             if d is None:
                 self.r.alertes.append("Mise en page illisible : %s" % f)
@@ -715,6 +770,13 @@ class Assembleur:
             if not ok:
                 self.r.alertes.append("Mise en page non chargée : %s" % f)
                 continue
-            self.p.layoutManager().addLayout(mep)
+            if self.p.layoutManager().layoutByName(mep.name()) is not None:
+                mep.setName("%s [%s]" % (mep.name(), self.suffixe or "2"))
+            for it in mep.items():      # cartes qui suivent un thème renommé
+                if isinstance(it, QgsLayoutItemMap) and it.followVisibilityPresetName() in self.renommes:
+                    it.setFollowVisibilityPresetName(self.renommes[it.followVisibilityPresetName()])
+            if not self.p.layoutManager().addLayout(mep):
+                self.r.alertes.append("Mise en page non ajoutée (nom en double) : %s" % mep.name())
+                continue
             n += 1
         self.r.info("Mises en page créées : %d" % n)

@@ -155,11 +155,46 @@ def arbre_elague(arbre, groupes_exclus, couches):
     return res
 
 
+def _stem(chemin):
+    return os.path.splitext(os.path.basename(str(chemin).split("|")[0]))[0]
+
+
+def _chemins(valeur):
+    """Chemins de fichiers cités dans une configuration (calculs.json), récursivement."""
+    if isinstance(valeur, dict):
+        for v in valeur.values():
+            yield from _chemins(v)
+    elif isinstance(valeur, list):
+        for v in valeur:
+            yield from _chemins(v)
+    elif isinstance(valeur, str) and "/" in valeur and "." in os.path.basename(valeur):
+        yield valeur
+
+
 def nomenclatures(dossier, codes):
-    """Données de l'extracteur utilisées par les cartes retenues (pour cocher l'onglet Données)."""
+    """Données de l'extracteur utilisées par les cartes retenues (pour cocher l'onglet Données).
+
+    Données « à cocher » du modèle (extraction.json › a_cocher : sources de calcul ou de remplacement, ex. BD ALTI,
+    biens UNESCO, tables INSEE) : toutes si toutes les cartes du modèle sont retenues ; sinon seulement celles qui
+    servent une couche retenue (même fichier, source de remplacement de la couche, ou fichier cité par le calcul qui
+    produit la couche)."""
     from .extraction import nomenclatures_du_modele
     p = plan(dossier, codes)
     couches = [c for c in _json(dossier, "couches.json", []) if c["cle"] in p["couches"]]
     deriv = _json(dossier, "derivations.json", {})
     deriv = [d for d in deriv.get("derivations", []) if d.get("cle") in p["couches"]] if isinstance(deriv, dict) else []
-    return nomenclatures_du_modele(couches, deriv)
+    res = nomenclatures_du_modele(couches, deriv)
+    extraction = _json(dossier, "extraction.json", {})
+    a_cocher = set(extraction.get("a_cocher", []) or [])
+    if not a_cocher:
+        return res
+    if set(codes) >= {c["code"] for c in cartes(dossier)}:
+        return res | a_cocher
+    utiles = {_stem(c.get("source_racine") or c.get("source_modele") or "") for c in couches}
+    for cle, chemins in (extraction.get("sources_alternatives") or {}).items():
+        if cle in p["couches"]:
+            utiles |= {_stem(x) for x in chemins}
+    for cfg in _json(dossier, "calculs.json", {}).values():
+        if isinstance(cfg, dict) and cfg.get("cle") in p["couches"]:
+            utiles |= {_stem(x) for x in _chemins(cfg)}
+    return res | (a_cocher & utiles)

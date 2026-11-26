@@ -500,7 +500,7 @@ class DialogueGeneration(QDialog):
         self.nomenc_modele, self.nomenc_decochees = set(), set()
         for d, codes in choix.items():
             e = self.cfg_extraction.get(d, {})
-            self.nomenc_modele |= cm.nomenclatures(d, codes) | set(e.get("a_cocher", []))
+            self.nomenc_modele |= cm.nomenclatures(d, codes)      # a_cocher compris, limité aux cartes retenues
             self.nomenc_decochees |= set(e.get("a_decocher", []))
         self.nomenc_modele -= self.nomenc_decochees    # données remplacées par une autre source (ex. BD ALTI)
         n = sum(len(v) for v in choix.values())

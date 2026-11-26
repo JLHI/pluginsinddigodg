@@ -139,9 +139,12 @@ class DialogueGeneration(QDialog):
             b = QPushButton(txt)
             b.clicked.connect(lambda _=False, m=mode: self._cocher_cartes(m))
             hc.addWidget(b)
-        self.lb_cartes = QLabel("")
-        hc.addWidget(self.lb_cartes, 1)
+        hc.addStretch(1)
         vc.addLayout(hc)
+        self.lb_cartes = QLabel("")
+        self.lb_cartes.setWordWrap(True)
+        self.lb_cartes.setStyleSheet("font-weight: 600;")
+        vc.addWidget(self.lb_cartes)
         self.onglets_choix.addTab(pc, "Cartes")
         pd = QWidget()
         v3 = QVBoxLayout(pd)
@@ -163,8 +166,13 @@ class DialogueGeneration(QDialog):
         self.ck_remplacer.setStyleSheet("color: #a04000;")
         self.ck_remplacer.toggled.connect(self._marquer_presentes)
         v3.addWidget(self.ck_remplacer)
+        self.lb_donnees = QLabel("")
+        self.lb_donnees.setStyleSheet("font-weight: 600;")
+        self.lb_donnees.setWordWrap(True)
+        v3.addWidget(self.lb_donnees)
         self.lst_sources = QListWidget()
         self.lst_sources.setMinimumHeight(150)
+        self.lst_sources.itemChanged.connect(self._resumer_donnees)
         v3.addWidget(self.lst_sources)
         h3 = QHBoxLayout()
         for txt, mode in (("Données des cartes", "modele"), ("Tout cocher", "tout"), ("Tout décocher", "rien")):
@@ -503,10 +511,40 @@ class DialogueGeneration(QDialog):
             self.nomenc_modele |= cm.nomenclatures(d, codes)      # a_cocher compris, limité aux cartes retenues
             self.nomenc_decochees |= set(e.get("a_decocher", []))
         self.nomenc_modele -= self.nomenc_decochees    # données remplacées par une autre source (ex. BD ALTI)
-        n = sum(len(v) for v in choix.values())
-        self.lb_cartes.setText("%d carte(s) cochée(s) dans %d modèle(s)" % (n, len(choix)) if n else "aucune carte cochée")
+        self.nb_cartes = (sum(len(v) for v in choix.values()), len(choix))
         self._cocher("modele")
         self._marquer_presentes()
+        self._trier_donnees()
+        self._resumer_donnees()
+
+    def _trier_donnees(self):
+        """Onglet Données : les données cochées (celles des cartes) en tête de liste, dans l'ordre habituel."""
+        lst = self.lst_sources
+        lst.blockSignals(True)
+        items = [lst.takeItem(0) for _ in range(lst.count())]
+        items.sort(key=lambda it: 0 if it.checkState() == Qt.Checked else 1)    # tri stable
+        for it in items:
+            lst.addItem(it)
+        lst.scrollToTop()
+        lst.blockSignals(False)
+
+    def _resumer_donnees(self, *a):
+        """Résumé visible dans les deux onglets : données cochées, à télécharger / déjà présentes."""
+        a_tel = pres = 0
+        for i in range(self.lst_sources.count()):
+            it = self.lst_sources.item(i)
+            if it.checkState() == Qt.Checked:
+                if "déjà présente" in it.text():
+                    pres += 1
+                else:
+                    a_tel += 1
+        n, m = getattr(self, "nb_cartes", (0, 0))
+        donnees = ("%d donnée(s) cochée(s) dans l'onglet Données : %d à télécharger, %d déjà présente(s)"
+                   % (a_tel + pres, a_tel, pres))
+        self.lb_cartes.setText(("%d carte(s) cochée(s) dans %d modèle(s) · " % (n, m) if n else "Aucune carte cochée · ")
+                               + donnees)
+        self.lb_cartes.setWordWrap(True)
+        self.lb_donnees.setText(donnees.replace(" dans l'onglet Données", "") + " — en tête de liste")
 
     @staticmethod
     def _libelle(chemin, defaut):

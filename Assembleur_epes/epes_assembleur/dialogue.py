@@ -155,22 +155,11 @@ class DialogueGeneration(QDialog):
         v3 = QVBoxLayout(pd)
         v3.setContentsMargins(4, 4, 4, 4)
         self.onglets_choix.addTab(pd, "Données")
-        self.ck_extraction = QCheckBox("Télécharger les données sur la ZIP + périmètre (extracteur EPES intégré)")
-        self.ck_extraction.setChecked(True)
-        self.ck_extraction.toggled.connect(self.lst_sources_actif)
-        v3.addWidget(self.ck_extraction)
         regle = QLabel("Les données déjà présentes dans le dossier de mission ne sont jamais écrasées : "
                        "elles sont conservées telles quelles et ne sont pas re-téléchargées.")
         regle.setWordWrap(True)
         regle.setStyleSheet("color: #555;")
         v3.addWidget(regle)
-        self.ck_remplacer = QCheckBox("Mode test : remplacer les données téléchargées et calculées déjà présentes")
-        self.ck_remplacer.setToolTip("Les fichiers cochés déjà présents sont supprimés puis téléchargés à nouveau, "
-                                     "et les couches calculées sont refaites. La couche de travail du consultant "
-                                     "n'est jamais touchée. Confirmation demandée.")
-        self.ck_remplacer.setStyleSheet("color: #a04000;")
-        self.ck_remplacer.toggled.connect(self._marquer_presentes)
-        v3.addWidget(self.ck_remplacer)
         self.lb_donnees = QLabel("")
         self.lb_donnees.setStyleSheet("font-weight: 600;")
         self.lb_donnees.setWordWrap(True)
@@ -411,12 +400,8 @@ class DialogueGeneration(QDialog):
         self.le_distance.setText(str(e["tampon_km"] or ""))
         self.fw_racine.setFilePath(e["racine"])
         self._marquer_presentes()
-        self.ck_remplacer.setChecked(False)
         self.completer_apres = self.ck_completer_apres.isChecked()
         self.telecharger_seulement()
-
-    def lst_sources_actif(self, on):
-        self.lst_sources.setEnabled(on)
 
     def log(self, m):
         self.journal.appendPlainText(m)
@@ -664,12 +649,7 @@ class DialogueGeneration(QDialog):
             present = bool(racine) and os.path.exists(cible)
             base = "%s – %s" % (s["groupe"], s["nom"])
             fl = it.flags()
-            remplacer = getattr(self, "ck_remplacer", None) is not None and self.ck_remplacer.isChecked()
-            if present and remplacer:
-                it.setText(base + "   (présente : remplacée si cochée — mode test)")
-                it.setFlags(fl | Qt.ItemIsUserCheckable)
-                it.setCheckState(Qt.Checked if s["nomenclature"] in self.nomenc_modele else Qt.Unchecked)
-            elif present and (etat.get(s["nom"]) == "echec" or ex.fichier_douteux(cible)):
+            if present and (etat.get(s["nom"]) == "echec" or ex.fichier_douteux(cible)):
                 self.douteux.add(s["nomenclature"])
                 it.setText(base + "   (fichier incomplet, vide ou illisible : cocher pour le relancer)")
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
@@ -792,7 +772,7 @@ class DialogueGeneration(QDialog):
     def _occupe(self, oui, telechargement=False):
         self.en_cours = oui
         for w in (self.bt_go, self.bt_relancer, self.fw_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
-                  self.lst_sources, self.ck_extraction, self.arbre_cartes):
+                  self.lst_sources, self.arbre_cartes):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
         for b in getattr(self, "boutons_maj", []) + ([self.bt_dl_maj] if hasattr(self, "bt_dl_maj") else []):
@@ -852,7 +832,7 @@ class DialogueGeneration(QDialog):
         selection, conservees, a_remplacer = [], [], []
         self.a_supprimer = []
         self.forcer, self.recalculer = set(), False
-        remplacer = self.ck_remplacer.isChecked()
+        remplacer = False           # mode test retiré (0.6.1) : une donnée présente n'est jamais remplacée ici
         for i in range(self.lst_sources.count()):
             it = self.lst_sources.item(i)
             s = it.data(Qt.UserRole)
@@ -1079,13 +1059,12 @@ class DialogueGeneration(QDialog):
                          "km": km, "racine": racine, "sortie": sortie, "composants": composants, "plan": plan}
         self.zip_prov = zip_l.providerType()
         self.journal.clear()
-        selection = self._selection(racine) if self.ck_extraction.isChecked() else []
+        selection = self._selection(racine)
         if selection:
             if not self._preparer_remplacement(racine):
                 return False
             return self._lancer_extraction(self.contexte["zip_source"], km, racine, selection, "1/2")
-        if self.ck_extraction.isChecked():
-            self.log("1/2 – Données déjà présentes : pas de téléchargement.")
+        self.log("1/2 – Données déjà présentes : pas de téléchargement.")
         self._occupe(True)
         self._assembler()
         return True

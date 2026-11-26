@@ -255,8 +255,8 @@ def completer_projet(projet=None, journal=None):
         tampon = float(str(QgsExpressionContextUtils.projectScope(p).variable("epes_tampon_km") or "20").replace(",", "."))
     except ValueError:
         tampon = 20.0
-    from .mise_a_jour import DOSSIER_MODELES
-    modeles = modeles_du_projet(p, DOSSIER_MODELES) or [dc]
+    from .modeles_source import dossier_modeles
+    modeles = modeles_du_projet(p, dossier_modeles()) or [dc]
     lignes = []
     for d in modeles:       # projet mêlant plusieurs modèles (choix des cartes) : chacun est complété
         r = Completeur(p, d, racine, zipl, tampon, journal).executer()

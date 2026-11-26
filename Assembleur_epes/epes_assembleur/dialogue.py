@@ -21,9 +21,9 @@ from . import extraction as ex
 from . import tables as tb
 from . import wfs_pages as wp
 from . import cartes as cm
+from . import modeles_source as ms
 
 ICI = os.path.dirname(__file__)
-DOSSIER_MODELES = os.path.join(ICI, "modeles")
 CLE_REGLAGES = "epes_assembleur/"
 FILTRE_ZIP = ("Couches vectorielles (*.shp *.gpkg *.geojson *.json *.kml *.sqlite *.tab);;"
               "Shapefile (*.shp);;GeoPackage (*.gpkg);;Tous les fichiers (*.*)")
@@ -95,6 +95,11 @@ class DialogueGeneration(QDialog):
         h.addWidget(self.cb_modele, 1)
         h.addWidget(self.bt_modele)
         f2.addRow("Modèle :", h)
+        self.lb_source = QLabel()
+        self.lb_source.setWordWrap(True)
+        self.lb_source.setOpenExternalLinks(False)
+        self.lb_source.linkActivated.connect(self._changer_source)
+        f2.addRow("", self.lb_source)
         self.fw_racine = QgsFileWidget()
         self.fw_racine.setStorageMode(QgsFileWidget.GetDirectory)
         self.fw_racine.fileChanged.connect(self._proposer_sortie)
@@ -321,7 +326,7 @@ class DialogueGeneration(QDialog):
         self.lb_projet.setText(e["projet"])
         txt = "%s – v%s" % (e["modele"], e["version_projet"] or "?")
         if e["version_plugin"] and e["version_projet"] != e["version_plugin"]:
-            txt += "   (le plugin contient la v%s : « Mettre à jour depuis le modèle »)" % e["version_plugin"]
+            txt += "   (modèle disponible : v%s – « Mettre à jour depuis le modèle »)" % e["version_plugin"]
         self.lb_modele.setText(txt)
         self.lb_racine.setText(e["racine"])
         self.lb_zip.setText("%s + %s km" % (e["zip"].name() if e["zip"] else "ZIP introuvable", e["tampon_km"] or "?"))
@@ -421,9 +426,13 @@ class DialogueGeneration(QDialog):
     def _charger_modeles(self):
         self.cb_modele.blockSignals(True)
         self.cb_modele.clear()
-        if os.path.isdir(DOSSIER_MODELES):
-            for d in sorted(os.listdir(DOSSIER_MODELES)):
-                chemin = os.path.join(DOSSIER_MODELES, d)
+        self.source_modeles = ms.etat(rafraichir=True)
+        ms.appliquer_sources(self.source_modeles)     # avant les sources supplémentaires des modèles
+        dm = self.source_modeles["dossier_modeles"]
+        self._afficher_source()
+        if os.path.isdir(dm):
+            for d in sorted(os.listdir(dm)):
+                chemin = os.path.join(dm, d)
                 if os.path.exists(os.path.join(chemin, "couches.json")):
                     self.cb_modele.addItem(self._libelle(chemin, d), chemin)
         autre = self.reglages.value(CLE_REGLAGES + "autre_modele", "")
@@ -555,6 +564,54 @@ class DialogueGeneration(QDialog):
         except Exception:
             return defaut
 
+    def _afficher_source(self):
+        e = self.source_modeles
+        if e["publie"]:
+            m = e["meta"].get("modeles", {})
+            txt = "Source : %s (%s)" % (e["texte"], ", ".join("%s v%s" % (cm.libelle_modele(v), m[v].get("version", "?"))
+                                                              for v in sorted(m)))
+        else:
+            txt = "<span style='color:#b35900'>Source : %s</span>" % e["texte"]
+        so = e.get("sources") or {}
+        if so:
+            txt += " · %d sources de téléchargement %s" % (so["nombre"], "publiées" if so["origine"] == "publiees"
+                                                            else "de la copie interne")
+        if so.get("ignorees"):
+            txt += "<br><span style='color:#b35900'>Sources ignorées : %s</span>" % " ; ".join(so["ignorees"])
+        self.lb_source.setText("<small>%s · <a href='changer'>changer…</a></small>" % txt)
+        self.lb_source.setToolTip("Dossier de publication : %s" % e["dossier_publication"])
+
+    def _changer_source(self, _lien=None):
+        e = self.source_modeles
+        bm = QMessageBox(self)
+        bm.setWindowTitle("EPES – source des modèles")
+        bm.setText("Les modèles sont lus dans le dossier de publication partagé :\n%s\n\n%s"
+                   % (e["dossier_publication"], ("Publication utilisée : " + e["texte"]) if e["publie"] else
+                      "Publication non utilisée : " + e["raison"]))
+        b_choisir = bm.addButton("Choisir le dossier…", QMessageBox.ActionRole)
+        b_defaut = bm.addButton("Dossier par défaut", QMessageBox.ActionRole)
+        interne = ms.forcer_interne()
+        b_interne = bm.addButton("Utiliser la publication" if interne else "Forcer la copie interne",
+                                 QMessageBox.ActionRole)
+        bm.addButton(QMessageBox.Close)
+        bm.exec_()
+        c = bm.clickedButton()
+        if c == b_choisir:
+            d = QFileDialog.getExistingDirectory(self, "Dossier de publication (9-PUBLICATION)", e["dossier_publication"])
+            if not d:
+                return
+            if not os.path.exists(os.path.join(d, "publication.json")):
+                QMessageBox.warning(self, "EPES", "Ce dossier ne contient pas de publication (publication.json absent).")
+                return
+            ms.definir_dossier_publication(d)
+        elif c == b_defaut:
+            ms.definir_dossier_publication("")
+        elif c == b_interne:
+            ms.definir_forcer_interne(not interne)
+        else:
+            return
+        self._charger_modeles()
+
     def _autre_modele(self):
         d = QFileDialog.getExistingDirectory(self, "Dossier de composants (couches.json, styles, mises_en_page…)")
         if d and os.path.exists(os.path.join(d, "couches.json")):
@@ -574,7 +631,10 @@ class DialogueGeneration(QDialog):
             return {} if nom.endswith(("projet.json", "derivations.json", "extraction.json")) else []
 
     def _modele_change(self, *a):
-        if self.lst_sources.count() != len(self.sources):
+        def cle(s):
+            return (s["groupe"], s["index"], s["nomenclature"], s["nom"])
+        actuelles = [cle(self.lst_sources.item(i).data(Qt.UserRole)) for i in range(self.lst_sources.count())]
+        if sorted(actuelles, key=str) != sorted((cle(s) for s in self.sources), key=str):  # sources changées
             self.lst_sources.clear()
             for s in self.sources:
                 it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))
@@ -881,7 +941,7 @@ class DialogueGeneration(QDialog):
             self._extraction_finie(True)
             return True
         # périmètre par donnée : celui saisi, plafonné pour les données propres à un modèle plafonné (EIE : 1 km)
-        plafonds = ex.plafonds_tampon(DOSSIER_MODELES)
+        plafonds = ex.plafonds_tampon(ms.dossier_modeles())
         km_de = {s["nomenclature"]: min(km, plafonds.get(s["nomenclature"], km)) for s in selection}
         self.log("%s – Téléchargement de %d donnée(s) sur la ZIP + %s km…" % (titre, len(selection), km))
         for s in selection:

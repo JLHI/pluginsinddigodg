@@ -4,7 +4,7 @@
 le modèle depuis la création du projet.
 
 Principe : à la création, l'empreinte du modèle est gardée dans le projet (Assembleur.enregistrer_empreinte). Ici,
-elle est comparée à l'empreinte du modèle embarqué dans le plugin : seuls les éléments que le MODÈLE a changés sont
+elle est comparée à l'empreinte du modèle utilisé par le plugin (publié, sinon copie interne) : seuls les éléments que le MODÈLE a changés sont
 proposés (styles, noms et sources de couches, thèmes, mises en page, gabarits, variables, cartes ajoutées) ;
 l'utilisateur choisit lesquels appliquer. Un élément que le modèle n'a pas changé n'est jamais touché, même s'il a
 été retouché dans le projet.
@@ -291,7 +291,8 @@ class Actualiseur(Completeur):
 def analyser(projet=None):
     """Pour chaque modèle du projet : (dossier, libellé, propositions, empreinte connue ?). Ou message d'erreur."""
     from qgis.core import QgsProject
-    from .mise_a_jour import DOSSIER_MODELES, _contexte
+    from .mise_a_jour import _contexte
+    from .modeles_source import dossier_modeles
     from .completer import modeles_du_projet
     p = projet or QgsProject.instance()
     c = _contexte(p)
@@ -307,7 +308,7 @@ def analyser(projet=None):
     except ValueError:
         tampon = 20.0
     res = []
-    for d in modeles_du_projet(p, DOSSIER_MODELES) or [dc]:
+    for d in modeles_du_projet(p, dossier_modeles()) or [dc]:
         a = Actualiseur(p, d, racine, zipl, tampon)
         res.append({"dossier": d, "libelle": a.libelle, "propositions": a.propositions(),
                     "empreinte_connue": a.avant is not None, "version_projet": (a.avant or {}).get("version"),

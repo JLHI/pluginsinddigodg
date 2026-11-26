@@ -21,8 +21,7 @@ from qgis.core import (
 from qgis.PyQt.QtXml import QDomDocument
 
 from . import calculs as ca
-
-DOSSIER_MODELES = os.path.join(os.path.dirname(__file__), "modeles")
+from . import modeles_source as ms
 
 
 def _couches_par_cle(p, dc):
@@ -164,7 +163,7 @@ def _contexte(p):
     modele = sc.variable("epes_modele")
     if not modele:
         return "Ce projet n'a pas été créé par le plugin EPES (variable @epes_modele absente)."
-    dc = os.path.join(DOSSIER_MODELES, str(modele))
+    dc = os.path.join(ms.dossier_modeles(), str(modele))
     if not os.path.exists(os.path.join(dc, "calculs.json")):
         return "Pas de calculs déclarés pour le modèle %s." % modele
     if not p.fileName():
@@ -400,7 +399,7 @@ def etat_projet(projet=None):
     from .completer import Completeur, modeles_du_projet
     from .cartes import libelle_modele
     lignes = []
-    modeles = modeles_du_projet(p, DOSSIER_MODELES) or [dc]
+    modeles = modeles_du_projet(p, ms.dossier_modeles()) or [dc]
     for dm in (modeles if zipl is not None else []):
         try:
             tampon = float(str(e["tampon_km"] or "20").replace(",", "."))

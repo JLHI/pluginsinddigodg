@@ -8,7 +8,7 @@ gabarits hors cartes, les variables du modèle et l'arbre. Elle sert :
   - à la chaîne (6-CODE/outils/chaine.py) : journal des modifications d'un passage à l'autre, alerte si le modèle
     a changé sans changement de version, plugin de 7-DISTRIBUTION à reconstruire ;
   - au plugin : « Mettre à jour depuis le modèle » compare l'empreinte enregistrée dans le projet à la création à
-    celle du modèle embarqué.
+    celle du modèle utilisé par le plugin (publié dans 9-PUBLICATION, sinon copie interne).
 Module sans dépendance QGIS (utilisable hors QGIS).
 """
 import hashlib

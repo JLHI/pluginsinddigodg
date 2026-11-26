@@ -269,6 +269,18 @@ class DialogueGeneration(QDialog):
             l.setStyleSheet("color: #555;")
             grille.addRow(b, l)
             self.boutons_maj.append(b)
+        b = QPushButton("Mettre à jour depuis le modèle…")
+        b.setMinimumWidth(210)
+        aide = ("Applique au projet les changements faits dans le modèle depuis la création du projet (styles, noms "
+                "et sources de couches, thèmes, mises en page, variables, cartes ajoutées) : vous choisissez "
+                "lesquels ; le reste du projet n'est pas touché.")
+        b.setToolTip(aide)
+        b.clicked.connect(self._maj_depuis_modele)
+        l = QLabel(aide)
+        l.setWordWrap(True)
+        l.setStyleSheet("color: #555;")
+        grille.addRow(b, l)
+        self.boutons_maj.append(b)
         note = QLabel("Chaque mise à jour écrit de nouveaux fichiers datés (les anciens restent dans le dossier). "
                       "Enregistrez ensuite le projet.")
         note.setWordWrap(True)
@@ -301,7 +313,7 @@ class DialogueGeneration(QDialog):
         self.lb_projet.setText(e["projet"])
         txt = "%s – v%s" % (e["modele"], e["version_projet"] or "?")
         if e["version_plugin"] and e["version_projet"] != e["version_plugin"]:
-            txt += "   (le plugin contient la v%s)" % e["version_plugin"]
+            txt += "   (le plugin contient la v%s : « Mettre à jour depuis le modèle »)" % e["version_plugin"]
         self.lb_modele.setText(txt)
         self.lb_racine.setText(e["racine"])
         self.lb_zip.setText("%s + %s km" % (e["zip"].name() if e["zip"] else "ZIP introuvable", e["tampon_km"] or "?"))
@@ -338,6 +350,40 @@ class DialogueGeneration(QDialog):
             self.log(m)
         if not ok:
             QMessageBox.warning(self, "EPES", msgs[0] if msgs else "Mise à jour impossible.")
+        self._rafraichir_maj()
+
+    def _maj_depuis_modele(self):
+        from . import actualiser as ac
+        from .dialogue_maj import DialogueMajModele
+        self.journal.clear()
+        self.log("Mise à jour depuis le modèle : comparaison du projet et du modèle…")
+        analyse, err = ac.analyser()
+        if err:
+            self.log(err)
+            return self._erreur(err)
+        for m in analyse:
+            n = sum(1 for p in m["propositions"] if p["applicable"])
+            self.log("%s : %s" % (m["libelle"], "%d changement(s) applicable(s)" % n if n else "aucun changement à appliquer"))
+        dlg = DialogueMajModele(analyse, self)
+        if dlg.exec_() != QDialog.Accepted:
+            self.log("Annulé : rien n'a été modifié.")
+            return
+        choix = dlg.choix()
+        self._occupe(True)
+        try:
+            for m in analyse:
+                ids = choix.get(m["dossier"], [])
+                if not ids:
+                    continue
+                self.log("— %s" % m["libelle"])
+                for ligne in m["actualiseur"].appliquer(ids, dlg.ck_copie.isChecked(), dlg.ck_completer.isChecked()):
+                    self.log("   " + ligne)
+            self.log("Mise à jour terminée. Pensez à enregistrer le projet.")
+        except Exception as e:
+            self.log("ERREUR : %s" % e)
+            QMessageBox.critical(self, "EPES", "Erreur pendant la mise à jour :\n%s" % e)
+        finally:
+            self._occupe(False)
         self._rafraichir_maj()
 
     def _telecharger_projet(self):

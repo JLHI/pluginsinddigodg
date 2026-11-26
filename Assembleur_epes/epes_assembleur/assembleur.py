@@ -172,7 +172,15 @@ class Assembleur:
         self.mises_en_page()
         if self.controler:
             self.controle_couverture()
+        self.enregistrer_empreinte()
         return self.r
+
+    def enregistrer_empreinte(self, empreinte=None):
+        """Empreinte du modèle au moment de la création, gardée dans le projet : « Mettre à jour depuis le modèle »
+        y retrouve ce que le modèle a changé depuis (le reste du projet n'est jamais touché)."""
+        from . import empreintes as em
+        e = empreinte if empreinte is not None else em.empreinte(self.dc)
+        self.p.writeEntry("epes", "/empreintes/" + os.path.basename(os.path.normpath(self.dc)), json.dumps(e))
 
     def fichiers_initiaux(self):
         for f in self.conf.get("fichiers_initiaux", []):

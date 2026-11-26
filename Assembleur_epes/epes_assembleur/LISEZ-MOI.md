@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.0)
+# EPES – Création de projet de mission (prototype 0.6.1)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -71,7 +71,8 @@ Extensions › Installer/Gérer les extensions › **Installer depuis un ZIP** �
 - **Créer un projet** : entrée (ZIP, périmètre), mission, données à télécharger, création ;
 - **Mettre à jour le projet ouvert** : projet, modèle (et version du plugin si plus récente), dossier de mission,
   ZIP, aires d'étude ; **état des données** (couches à ajouter, à calculer, absentes du dossier) ;
-  **Télécharger les données manquantes** (puis compléter le projet, case cochée par défaut) ; boutons
+  **Télécharger les données manquantes** (puis compléter le projet, case cochée par défaut) ;
+  **Compléter les données sur l'emprise de l'AEPE…** (voir ci-dessous) ; boutons
   **Compléter le projet**, **Recalculer avec les aires d'étude**, **Labels des communes**. Les messages s'affichent dans le journal de la fenêtre.
 
 ZVI WindPRO : déposer l'export dans `7-PROJETS WINDPRO/zvi_prediag.shp` (champ `RESULT`, classes > 0
@@ -87,7 +88,10 @@ affichées) ; si elle arrive après la création, **Compléter le projet** l'ajo
    - **Dossier de la mission** : dossier qui contient `4-DATA VECTEUR`, `7-PROJETS WINDPRO`…
      (proposé automatiquement à partir de l'emplacement de la ZIP ; inversement, si le dossier de la
      mission est choisi en premier, `4-DATA VECTEUR/Projet/zip.shp` est proposé quand il existe) ;
-   - code mission, nom du projet, client (variables des cartouches) ;
+   - **N° de mission** : lu automatiquement dans le nom du dossier de la mission (8 chiffres en tête,
+     ex. `10009560 - Largeasse` → `10009560`) ; il donne le nom du projet et la variable `@code_mission`.
+     S'il est introuvable, la fenêtre le signale et la création demande confirmation ;
+   - nom du projet, client (variables des cartouches) ;
    - **Projet à créer** : proposé d'après le modèle (ex. `8-PROJETS QGIS/3_Etat_Initial/Paysage/_<code>_ei_paysage.qgz`) ;
      **« À la carte »** : aucun nom proposé, à saisir à chaque fois.
    - **Cartes** (onglet, à côté de « Données ») : les cartes des modèles embarqués, par modèle. Celles du modèle
@@ -101,17 +105,33 @@ affichées) ; si elle arrive après la création, **Compléter le projet** l'ajo
 5. **Créer le projet** : (1) téléchargement en tâche de fond (annulable), puis (2) création du projet.
    Un rapport `<projet>_rapport_generation.txt` est écrit à côté du projet.
 
-### Mode test : remplacer les données
+### Compléter les données sur l'emprise de l'AEPE (0.6.1)
 
-Case « Mode test : remplacer les données téléchargées et calculées déjà présentes » : les données
-cochées déjà présentes sont **remplacées par un nouveau téléchargement** (pour un GeoPackage, la
-couche est remplacée à l'intérieur du fichier, ce qui évite les verrous Windows / OneDrive ; un raster
-.tif verrouillé est signalé et laissé tel quel), et les couches calculées (points haut et bas, courbes,
-MH en points) sont refaites. Confirmation demandée ; le projet ouvert est fermé. La couche de travail
-du consultant n'est jamais touchée.
-Hors mode test, la règle reste : une donnée présente n'est jamais écrasée.
-Depuis la 0.5.9, un raster (.tif, ex. MNT) est d'abord **mis de côté** (`.ancien_<date>`) ; si le nouveau
-téléchargement échoue, l'ancien fichier est remis en place.
+Cas d'usage : données téléchargées sur ZIP + 20 km ; le consultant dessine ensuite l'AEPE, plus grande d'un
+kilomètre par endroits : les cartes (calées sur l'AEPE + marge) débordent de la zone téléchargée.
+Onglet « Mettre à jour le projet ouvert » › **Compléter les données sur l'emprise de l'AEPE…** :
+
+- **Emprise de téléchargement = emprise de l'AEPE** : rectangle englobant l'AEPE et les cartes principales des
+  mises en page du projet (calées sur l'AEPE + marge, au format du cadre ; hors gabarits GALET et atlas),
+  + 0,5 km (minimum de l'extracteur). Elle n'est plus calculée à partir de la ZIP + périmètre.
+- **Données concernées** : celles des cartes du projet que le plugin télécharge (hors tables sans géométrie,
+  données propres à l'EIE plafonnées autour de la ZIP et données « à décocher » du modèle, ex. RGE ALTI 5 m du
+  Paysage éolien) :
+  - absente : téléchargée puis ajoutée au projet (Compléter) ;
+  - présente mais ne couvrant pas toute l'emprise : **téléchargée à nouveau et remplacée**, sans fermer le
+    projet (couche remplacée à l'intérieur du GeoPackage ; raster ouvert détaché le temps du téléchargement,
+    ancien fichier gardé en `.ancien_<date>` et remis en place si le téléchargement échoue) ;
+  - présente et couvrant déjà l'emprise (ou déjà téléchargée sur une emprise d'AEPE qui la contient) : conservée.
+- Ensuite, automatiquement : couches rechargées, couches dérivées refaites (MH en points…), **Recalculer avec
+  les aires d'étude** (relief, points haut / bas, villes-carrefours, étiquettes de routes, statistiques).
+- Jamais touchées : couche de travail du consultant, ZVI WindPRO, données déposées à la main.
+- La liste des données est montrée avant le lancement (confirmation). Enregistrer le projet à la fin.
+  L'onglet indique ensuite « données complétées sur l'emprise de l'AEPE ».
+- L'AEPE doit être dessinée (couche des aires d'étude, `ae` = AEPE) : modèles Paysage.
+
+Le **mode test** (remplacer à la création les données déjà présentes) et la case « Télécharger les données »
+de l'onglet Créer sont supprimés en 0.6.1 : le téléchargement se fait toujours, une donnée présente n'est
+jamais écrasée à la création.
 
 ### Relief du Paysage éolien : BD ALTI 25 m
 

@@ -18,6 +18,7 @@ from qgis.gui import QgsFileWidget
 from .assembleur import Assembleur
 from . import extraction as ex
 from . import tables as tb
+from . import wfs_pages as wp
 
 ICI = os.path.dirname(__file__)
 DOSSIER_MODELES = os.path.join(ICI, "modeles")
@@ -540,6 +541,13 @@ class DialogueGeneration(QDialog):
             self.log("Annulation du MNT par tuiles demandée…")
             tm.cancel()
             return
+        tw = getattr(self, "tache_wfs", None)
+        if tw is not None and self.en_cours:
+            try:
+                tw.cancel()
+                self.log("Annulation des téléchargements WFS par pages demandée…")
+            except RuntimeError:        # tâche déjà terminée et détruite
+                pass
         if self.extraction:
             self.log("Annulation demandée…")
             self.extraction.annule = True
@@ -679,20 +687,35 @@ class DialogueGeneration(QDialog):
         for s in ex.resoudre_noms_wfs(sources, self.log):
             sources.remove(s)
             self.log("   %s : non téléchargée (nom de couche WFS à vérifier dans extraction.json)" % s["nom"])
+        # WFS de la Géoplateforme (BD TOPO, urbanisme…) : téléchargés par pages, en parallèle (wfs_pages), en même
+        # temps que les autres sources (extracteur) ; les autres passent toujours par l'extracteur
+        wfs = [s for s in sources if ex.est_wfs_geoplateforme(s)]
+        sources = [s for s in sources if s not in wfs]
         groupes = {}
         for s in sources:
             groupes.setdefault(km_de[s["nomenclature"]], []).append(s)
         lots = [(k, lot) for k in sorted(groupes, reverse=True) for lot in ex.lots(groupes[k])]
         self.delai_reseau = ex.regler_delai_reseau()
         self.bbox_extraction = ex.emprise_extraction(zip_src, self.zip_prov, km)
-        self.bbox_par_km = {k: ex.emprise_extraction(zip_src, self.zip_prov, k) for k in groupes}
+        self.bbox_par_km = {k: ex.emprise_extraction(zip_src, self.zip_prov, k) for k in set(km_de.values())}
         self.km_de = km_de
-        etat = {"ok": True}
+        self.wfs_verifiees = {s["nomenclature"] for s in wfs}
+        etat = {"ok": True, "branches": 1 + (1 if wfs else 0)}
+
+        def branche_finie(ok):
+            etat["ok"] = etat["ok"] and ok
+            etat["branches"] -= 1
+            if etat["branches"] == 0:
+                self._extraction_finie(etat["ok"])
+
+        chaine = {"ok": True, "i": 0, "fini": False}
 
         def extracteur(i=0, ok=True):
-            etat["ok"] = etat["ok"] and ok
+            chaine["ok"] = chaine["ok"] and ok
+            chaine["i"] = i
             if i >= len(lots) or (self.extraction is not None and getattr(self.extraction, "annule", False)):
-                self._extraction_finie(etat["ok"])
+                chaine["fini"] = True
+                branche_finie(chaine["ok"])
                 return
             k, lot = lots[i]
             if len(lots) > 1:
@@ -700,6 +723,40 @@ class DialogueGeneration(QDialog):
             params = ex.parametres(zip_src, k, racine, lot, getattr(self, "forcer", set()))
             self.extraction = ex.Extraction(params, self.log, lambda r: extracteur(i + 1, r))
             self.extraction.lancer()
+
+        if wfs:
+            self.log("WFS Géoplateforme (%s) : téléchargement par pages, %d en parallèle, en même temps que les "
+                     "autres sources" % (", ".join(s["nom"] for s in wfs), wp.PARALLELE))
+            travaux = [{"nom": s["nom"], "conn": ex.source_config(s)["conn"], "cible": ex.fichier_cible(racine, s),
+                        "couche": s["nomenclature"], "km": km_de[s["nomenclature"]],
+                        "bbox": self.bbox_par_km[km_de[s["nomenclature"]]]} for s in wfs]
+            self.relais_wfs = ex.Relais()
+            self.relais_wfs.message.connect(self.log)
+            self.tache_wfs = wp.TelechargementWfs(travaux, self.relais_wfs, racine)
+            fini = {}
+
+            def fin_wfs(ok):
+                if fini:
+                    return
+                fini["x"] = True
+                res = {r["nom"]: r for r in getattr(self.tache_wfs, "resultats", [])}
+                annule = any(r.get("erreur") == "annulé" for r in res.values()) or (
+                    self.extraction is not None and getattr(self.extraction, "annule", False))
+                repli = [s for s in wfs if s["nom"] in res and not res[s["nom"]]["ok"]] if not annule else []
+                if repli:
+                    # repli sur l'extracteur (fonctionnement de la 0.5.18), un lot par source, contrôle du nombre
+                    # d'entités annoncé ensuite (_controler_exhaustivite)
+                    self.log("Repli sur l'extracteur pour : %s" % ", ".join(s["nom"] for s in repli))
+                    self.wfs_verifiees -= {s["nomenclature"] for s in repli}
+                    lots.extend((km_de[s["nomenclature"]], [s]) for s in repli)
+                    if chaine["fini"]:
+                        chaine["fini"] = False
+                        etat["branches"] += 1
+                        extracteur(chaine["i"], True)
+                branche_finie(True if repli else ok)   # avec repli : le résultat est celui de la chaîne
+            self.tache_wfs.taskCompleted.connect(lambda: fin_wfs(True))
+            self.tache_wfs.taskTerminated.connect(lambda: fin_wfs(False))
+            QgsApplication.taskManager().addTask(self.tache_wfs)
 
         if tables:
             self.relais_tables = ex.Relais()
@@ -825,6 +882,8 @@ class DialogueGeneration(QDialog):
             cible = ex.fichier_cible(racine, s)
             if not (ex.est_wfs_geoplateforme(s) and os.path.exists(cible)):
                 continue
+            if s["nomenclature"] in getattr(self, "wfs_verifiees", set()):
+                continue        # téléchargée par pages : nombre annoncé déjà vérifié (aucune donnée écrite sinon)
             try:
                 b = getattr(self, "bbox_par_km", {}).get(getattr(self, "km_de", {}).get(s["nomenclature"]), bbox)
                 attendu = ex.nombre_attendu_wfs(s, b)

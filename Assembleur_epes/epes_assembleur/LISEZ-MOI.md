@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.5.22)
+# EPES – Création de projet de mission (prototype 0.5.23)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -154,6 +154,12 @@ projet déjà créé viendra avec la fonction de mise à jour).
   par les styles et les jointures (module `cartes.py`). Les calculs ne sont faits que si leur couche est créée
   (ex. réseau routier seulement avec 2-3-04). Une couche affichée par une carte cochée mais rangée dans le groupe
   d'une carte non cochée garde sa place et le nom de ce groupe (thèmes inchangés).
+- Données cochées d'office (0.5.23) : celles des couches créées pour les cartes cochées. Un groupe de carte encore
+  sans thème ni mise en page (« couches seulement », ex. 1-3-17 Sylviculture) est reconnu au code en tête de son nom
+  et n'est repris que si toutes les cartes du modèle sont cochées. Données « à cocher » du modèle
+  (`extraction.json › a_cocher`) : toutes avec le modèle entier, sinon seulement celles qui servent une couche
+  créée (même fichier, source de remplacement, fichier cité par le calcul de la couche). Une donnée en échec au
+  dernier téléchargement n'est recochée que si une carte cochée en a besoin.
 - Un seul modèle avec toutes ses cartes : génération identique aux versions précédentes.
 - Plusieurs modèles : un groupe de tête par modèle (« Paysage éolien », « EIE éolien »…), qui garde ses propres
   couches et styles (une donnée commune peut donc apparaître une fois par modèle). Un thème ou une mise en page

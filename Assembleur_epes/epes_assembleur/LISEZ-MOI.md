@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.3)
+# EPES – Création de projet de mission (prototype 0.6.4)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,10 +23,20 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.4 – dossier OUTIL SYNTHESE supprimé (27/11/2026)
+
+Les dossiers de l'outil (0-SAISIE, 2-BIBLIOTHEQUE, 3-REGISTRE, 4-MODELES DE CONCEPTION, 5-MISSION TEMOIN, 6-CODE,
+7-DISTRIBUTION, 8-DOCUMENTATION, 9-PUBLICATION) sont à la racine de `PROJET QGIS EPES`. Le plugin lit les modèles
+publiés dans `PROJET QGIS EPES\9-PUBLICATION`. Ordre de recherche : dossier choisi avec « changer… » (et sa
+variante avec / sans `OUTIL SYNTHESE`), puis `C:\1drv\…\PROJET QGIS EPES\9-PUBLICATION`, puis l'ancien
+`…\OUTIL SYNTHESE\9-PUBLICATION` ; premier dossier qui contient `publication.json`. Sinon : copie interne
+(mise à jour avec la publication du 27/11/2026, 14:24).
+
 ## Modèles et sources publiés (0.6.0)
 
 Le plugin lit les modèles et les sources de téléchargement **dans le dossier partagé**
-`C:\1drv\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES\OUTIL SYNTHESE\9-PUBLICATION`
+`C:\1drv\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES\9-PUBLICATION`
 (OneDrive) : une carte ajoutée, un style corrigé ou une nouvelle source arrivent chez tout le monde **sans
 réinstaller le plugin**, à la prochaine ouverture de la fenêtre EPES (après synchronisation OneDrive).
 
@@ -46,7 +56,7 @@ Menu **EPES › Publier les modèles…**, visible seulement des personnes list�
 droits d'écriture du dossier restent ceux de OneDrive / SharePoint.
 
 1. Modifier ce qui doit l'être : carto-catalogue, fichier de refonte ou `Listing données.xlsx` (onglet
-   « Plugin transcription » pour les sources) dans `OUTIL SYNTHESE/0-SAISIE`, modèle de conception dans
+   « Plugin transcription » pour les sources) dans `0-SAISIE`, modèle de conception dans
    `4-MODELES DE CONCEPTION`.
 2. EPES › Publier les modèles… › **Publier les modèles** : la chaîne de l'outil de synthèse est exécutée dans
    QGIS (export du catalogue, sources du Listing, découpage des modèles, bibliothèque, registre, contrôle) ; si
@@ -55,7 +65,7 @@ droits d'écriture du dossier restent ceux de OneDrive / SharePoint.
 3. **Revenir à la publication précédente** remet la publication antérieure (les 5 dernières sont gardées dans
    `9-PUBLICATION/_precedentes`).
 
-Hors QGIS : `LANCER_PUBLICATION.bat` (racine de OUTIL SYNTHESE) ou `python chaine.py --publier`.
+Hors QGIS : `LANCER_PUBLICATION.bat` (racine de PROJET QGIS EPES) ou `python chaine.py --publier`.
 Modules Python nécessaires : `openpyxl` et `lxml` ; s'ils manquent dans le Python de QGIS, la fenêtre le
 signale (installation depuis l'OSGeo4W Shell : `python -m pip install openpyxl`).
 

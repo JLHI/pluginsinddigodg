@@ -2,7 +2,7 @@
 """
 Fenêtre « Publier les modèles » (plugin 0.6.0), réservée aux personnes de 9-PUBLICATION/editeurs.json.
 
-Lance la chaîne de l'outil de synthèse (OUTIL SYNTHESE/6-CODE/outils/chaine.py) dans QGIS :
+Lance la chaîne de l'outil de synthèse (PROJET QGIS EPES/6-CODE/outils/chaine.py) dans QGIS :
 export du carto-catalogue, découpage des modèles de conception, bibliothèque, registre, contrôle croisé, puis
 publication des modèles dans 9-PUBLICATION si le contrôle ne signale aucun BLOQUANT. Les autres postes utilisent
 les modèles publiés à la prochaine ouverture de la fenêtre EPES (après synchronisation OneDrive).

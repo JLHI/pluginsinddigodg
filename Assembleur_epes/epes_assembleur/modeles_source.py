@@ -4,7 +4,7 @@ Source des modèles (plugin 0.6.0) : modèles publiés dans le dossier partagé,
 
 Les modèles (dossiers de composants : couches, styles, mises en page, thèmes, configuration) sont publiés par la
 chaîne (6-CODE/outils/chaine.py --publier, ou menu EPES › Publier les modèles…) dans
-OUTIL SYNTHESE/9-PUBLICATION/modeles/<volet>, avec publication.json (écrit en dernier). Le plugin les lit à
+9-PUBLICATION/modeles/<volet> (dossier PROJET QGIS EPES), avec publication.json (écrit en dernier). Le plugin les lit à
 l'ouverture de sa fenêtre : une modification de modèle arrive chez tout le monde sans réinstaller le plugin.
 
 La publication n'est utilisée que si elle est complète et lisible par cette version du plugin :
@@ -31,8 +31,12 @@ import re
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 EMBARQUES = os.path.join(ICI, "modeles")
-DOSSIER_DEFAUT = (r"C:\1drv\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES"
-                  r"\OUTIL SYNTHESE\9-PUBLICATION")
+PROJET_DEFAUT = r"C:\1drv\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES"
+DOSSIER_DEFAUT = PROJET_DEFAUT + r"\9-PUBLICATION"
+# 0.6.4 (27/11/2026) : dossier OUTIL SYNTHESE supprimé, 9-PUBLICATION est à la racine de PROJET QGIS EPES.
+# Emplacements essayés dans l'ordre si le dossier mémorisé ne contient pas de publication.
+ANCIEN_INTERMEDIAIRE = "OUTIL SYNTHESE"
+CANDIDATS = (DOSSIER_DEFAUT, PROJET_DEFAUT + "\\" + ANCIEN_INTERMEDIAIRE + r"\9-PUBLICATION")
 CLE_DOSSIER = "epes_assembleur/dossier_publication"
 CLE_INTERNE = "epes_assembleur/modeles_internes"       # "1" : forcer la copie interne (dépannage)
 FORMATS_LUS = {1}
@@ -49,11 +53,35 @@ def _reglages():
     return QSettings()
 
 
+def _a_publication(d):
+    return bool(d) and os.path.isfile(os.path.join(d, "publication.json"))
+
+
+def _variantes(d):
+    """Le dossier mémorisé, puis le même sans / avec le dossier intermédiaire OUTIL SYNTHESE (déplacement du
+    27/11/2026 ; utile quand le SharePoint est synchronisé ailleurs que dans C:\\1drv)."""
+    if not d:
+        return []
+    d = os.path.normpath(d)
+    res = [d]
+    parent, nom = os.path.split(d)
+    if os.path.basename(parent).upper() == ANCIEN_INTERMEDIAIRE:
+        res.append(os.path.join(os.path.dirname(parent), nom))
+    else:
+        res.append(os.path.join(parent, ANCIEN_INTERMEDIAIRE, nom))
+    return res
+
+
 def dossier_publication():
+    """Dossier de publication : le dossier mémorisé (« changer… ») s'il contient une publication, sinon le premier
+    emplacement connu qui en contient une (nouveau puis ancien), sinon le dossier mémorisé ou le défaut."""
     try:
         d = _reglages().value(CLE_DOSSIER, "") or ""
     except Exception:
         d = ""
+    for c in _variantes(d) + list(CANDIDATS):
+        if _a_publication(c):
+            return c
     return d or DOSSIER_DEFAUT
 
 
@@ -250,5 +278,5 @@ def est_editeur():
 
 
 def chaine():
-    """Chemin de chaine.py à côté du dossier de publication (OUTIL SYNTHESE/6-CODE/outils)."""
+    """Chemin de chaine.py à côté du dossier de publication (PROJET QGIS EPES/6-CODE/outils)."""
     return os.path.join(os.path.dirname(os.path.normpath(dossier_publication())), "6-CODE", "outils", "chaine.py")

@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.4)
+# EPES – Création de projet de mission (prototype 0.6.5)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -24,9 +24,17 @@ est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon �
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
 
+## 0.6.5 – fenêtre allégée (27/11/2026)
+
+Onglet « Créer un projet » : la ligne « N° de mission » est retirée (le N° reste lu dans le nom du dossier de la
+mission ; s'il est introuvable, un avertissement s'affiche dans le journal et une confirmation est demandée à la
+création). La ligne « Source » tient sur une ligne (versions des modèles et dossier de publication dans l'infobulle).
+Nom du projet et client sur une même ligne ; aides et résumés sur une ligne (texte complet en infobulle). L'onglet
+ne défile plus dès 860 px de hauteur de fenêtre.
+
 ## 0.6.4 – dossier OUTIL SYNTHESE supprimé (27/11/2026)
 
-Les dossiers de l'outil (0-SAISIE, 2-BIBLIOTHEQUE, 3-REGISTRE, 4-MODELES DE CONCEPTION, 5-MISSION TEMOIN, 6-CODE,
+Les dossiers de l'outil (0-SAISIE, 2-BIBLIOTHEQUE, 3-REGISTRE, 4-MODELES DE CONCEPTION, 6-CODE,
 7-DISTRIBUTION, 8-DOCUMENTATION, 9-PUBLICATION) sont à la racine de `PROJET QGIS EPES`. Le plugin lit les modèles
 publiés dans `PROJET QGIS EPES\9-PUBLICATION`. Ordre de recherche : dossier choisi avec « changer… » (et sa
 variante avec / sans `OUTIL SYNTHESE`), puis `C:\1drv\…\PROJET QGIS EPES\9-PUBLICATION`, puis l'ancien

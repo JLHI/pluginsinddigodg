@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : le fichier de la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.6.4
+version=0.6.5
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.6.4 (27/11/2026) : dossier OUTIL SYNTHESE supprimé — les modèles publiés sont lus dans PROJET QGIS EPES\9-PUBLICATION ; l'ancien emplacement (OUTIL SYNTHESE\9-PUBLICATION) reste reconnu, y compris pour un dossier choisi avec « changer… » ; copie interne des modèles mise à jour (publication du 27/11/2026 14:24 : Paysage éolien v0.12 avec 2-3-12 et 2-3-13, noms de fichiers de style raccourcis).
+changelog=0.6.5 (27/11/2026) : fenêtre « Créer un projet » allégée — ligne « N° de mission » retirée (N° toujours lu dans le nom du dossier, avertissement dans le journal s'il est introuvable) ; ligne « Source » sur une ligne (détails en infobulle) ; nom du projet et client sur une même ligne ; aides et résumés sur une ligne : plus de barre de défilement dès 860 px de hauteur de fenêtre.
+  0.6.4 (27/11/2026) : dossier OUTIL SYNTHESE supprimé — les modèles publiés sont lus dans PROJET QGIS EPES\9-PUBLICATION ; l'ancien emplacement (OUTIL SYNTHESE\9-PUBLICATION) reste reconnu, y compris pour un dossier choisi avec « changer… » ; copie interne des modèles mise à jour (publication du 27/11/2026 14:24 : Paysage éolien v0.12 avec 2-3-12 et 2-3-13, noms de fichiers de style raccourcis).
   0.6.3 (27/11/2026) : fenêtre compacte — chaque onglet défile, le journal est réglable (poignée), la fenêtre s'adapte à la hauteur de l'écran (taille et position mémorisées) : les boutons du bas restent visibles ; boutons « Télécharger seulement » (ex « Relancer les téléchargements manquants ») et « Annuler ».
   0.6.2 (27/11/2026) : sources Géorisques « Éolien terrestre » (mâts, parcs, postes de livraison ; base nationale OREOL, mise à jour quotidienne) ; téléchargement des WFS sans pagination par découpage de l'emprise (Géorisques : 500 entités au plus par réponse) avec contrôle du nombre total annoncé.
   0.6.1 (26/11/2026) : bouton « Compléter les données sur l'emprise de l'AEPE… » (onglet Mettre à jour) — données des cartes téléchargées à nouveau sur l'emprise de l'AEPE (AEPE et cartes principales + 0,5 km) sans recréer ni fermer le projet, puis couches rechargées et calculs refaits ; N° de mission lu dans le nom du dossier de la mission (8 chiffres en tête), champ « Code mission » supprimé ; cases « Télécharger les données » et « Mode test » supprimées.

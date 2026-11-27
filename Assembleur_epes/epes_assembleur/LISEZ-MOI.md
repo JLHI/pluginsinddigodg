@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.5)
+# EPES – Création de projet de mission (prototype 0.6.6)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,11 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.6 – résumé de l'onglet Cartes en haut (27/11/2026)
+
+Le résumé (cartes cochées, données à télécharger et déjà présentes) est en tête de l'onglet Cartes, comme dans
+l'onglet Données.
 
 ## 0.6.5 – fenêtre allégée (27/11/2026)
 

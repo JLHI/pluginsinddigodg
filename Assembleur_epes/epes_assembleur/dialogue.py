@@ -1133,7 +1133,7 @@ class DialogueGeneration(QDialog):
             self.log("   %s : non téléchargée (nom de couche WFS à vérifier dans extraction.json)" % s["nom"])
         # WFS de la Géoplateforme (BD TOPO, urbanisme…) : téléchargés par pages, en parallèle (wfs_pages), en même
         # temps que les autres sources (extracteur) ; les autres passent toujours par l'extracteur
-        wfs = [s for s in sources if ex.est_wfs_geoplateforme(s)]
+        wfs = [s for s in sources if ex.est_wfs_geoplateforme(s) or ex.est_wfs_decoupe(s)]
         sources = [s for s in sources if s not in wfs]
         groupes = {}
         for s in sources:
@@ -1169,8 +1169,8 @@ class DialogueGeneration(QDialog):
             self.extraction.lancer()
 
         if wfs:
-            self.log("WFS Géoplateforme (%s) : téléchargement par pages, %d en parallèle, en même temps que les "
-                     "autres sources" % (", ".join(s["nom"] for s in wfs), wp.PARALLELE))
+            self.log("WFS (%s) : téléchargement par pages ou par emprises, %d requêtes en parallèle, en même temps "
+                     "que les autres sources" % (", ".join(s["nom"] for s in wfs), wp.PARALLELE))
             travaux = [{"nom": s["nom"], "conn": ex.source_config(s)["conn"], "cible": ex.fichier_cible(racine, s),
                         "couche": s["nomenclature"], "km": km_de[s["nomenclature"]],
                         "bbox": self.bbox_par_km[km_de[s["nomenclature"]]]} for s in wfs]
@@ -1187,6 +1187,11 @@ class DialogueGeneration(QDialog):
                 annule = any(r.get("erreur") == "annulé" for r in res.values()) or (
                     self.extraction is not None and getattr(self.extraction, "annule", False))
                 repli = [s for s in wfs if s["nom"] in res and not res[s["nom"]]["ok"]] if not annule else []
+                # WFS sans pagination (Géorisques) : pas de repli sur l'extracteur, qui s'arrêterait au plafond du
+                # serveur (500 entités) sans le signaler ; la donnée reste à télécharger
+                for s in [s for s in repli if ex.est_wfs_decoupe(s)]:
+                    self.log("   %s : non téléchargée (relancer plus tard)" % s["nom"])
+                repli = [s for s in repli if not ex.est_wfs_decoupe(s)]
                 if repli:
                     # repli sur l'extracteur (fonctionnement de la 0.5.18), un lot par source, contrôle du nombre
                     # d'entités annoncé ensuite (_controler_exhaustivite)

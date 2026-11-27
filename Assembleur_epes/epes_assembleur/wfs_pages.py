@@ -18,6 +18,13 @@ identifiants dédoublonnés ; la donnée n'est écrite que si toutes les entité
 erreur dans le journal, la donnée reste à télécharger). Champs créés d'après DescribeFeatureType, au même
 format que l'extracteur (booléens et dates en texte, date-heure en DateTime), géométries en 2D, EPSG:2154.
 
+Mode « découpage de l'emprise » (plugin 0.6.2, conn["decoupage"]) : pour les services qui plafonnent le nombre
+d'entités par réponse SANS permettre la pagination (Géorisques, MapServer : 500 entités au plus, STARTINDEX
+ignoré, constat du 27/11/2026). Nombre d'entités par emprise (RESULTTYPE=hits) ; une emprise qui dépasse le plafond
+est coupée en quatre, récursivement ; chaque emprise est demandée en GML 3.2 (SRSNAME et BBOX en EPSG:2154 : sans
+SRSNAME, Géorisques interprète l'emprise autrement) et doit contenir exactement le nombre annoncé ; entités
+dédoublonnées par gml:id (bords communs des emprises) ; même contrôle final (nombre total annoncé).
+
 Requêtes par QgsBlockingNetworkRequest (proxy, certificats et exceptions SSL de QGIS, comme l'extracteur), sans
 cache réseau (un nouvel essai doit réinterroger le serveur), dans des fils Qt. Code de l'extracteur inchangé.
 """
@@ -52,6 +59,114 @@ GEOM = {"Point": "wkbPoint", "MultiPoint": "wkbMultiPoint", "LineString": "wkbLi
 
 class Incomplet(Exception):
     pass
+
+
+NS_GML = "{http://www.opengis.net/gml/3.2}"
+PROFONDEUR_MAX = 10            # découpage : 4^10 emprises au plus (jamais atteint en pratique)
+
+
+def est_decoupage(conn):
+    return bool(conn.get("decoupage"))
+
+
+def _bool(v):
+    return v is True or str(v).strip().lower() in ("1", "oui", "true", "vrai", "yes")
+
+
+def url_decoupe(conn, bbox, hits=False):
+    q = {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "GetFeature", "TYPENAMES": conn["typename"],
+         "SRSNAME": "urn:ogc:def:crs:EPSG::2154",
+         "BBOX": "%.3f,%.3f,%.3f,%.3f,urn:ogc:def:crs:EPSG::2154" % (bbox.xMinimum(), bbox.yMinimum(),
+                                                                    bbox.xMaximum(), bbox.yMaximum())}
+    if hits:
+        q["RESULTTYPE"] = "hits"
+    else:
+        q["COUNT"] = str(int(conn.get("max_par_requete") or 500))
+    return url_base(conn) + "?" + urllib.parse.urlencode(q, safe=":,")
+
+
+def nombre_annonce(data):
+    import re
+    m = re.search(rb'numberMatched="(\d+)"', data[:3000])
+    if not m:
+        raise IOError("réponse sans numberMatched : %s" % data[:200].decode("utf-8", "replace"))
+    return int(m.group(1))
+
+
+def schema_xsd(conn):
+    """[(nom, type)] et (champ géométrie, "Geometry") d'après DescribeFeatureType au format XSD (MapServer)."""
+    import xml.etree.ElementTree as ET
+    url = url_base(conn) + "?" + urllib.parse.urlencode(
+        {"SERVICE": "WFS", "VERSION": "2.0.0", "REQUEST": "DescribeFeatureType", "TYPENAMES": conn["typename"]},
+        safe=":")
+    r = ET.fromstring(http_get_bytes(url, timeout_ms=60000))
+    champs, geom = [], (None, "Geometry")
+    for e in r.iter("{http://www.w3.org/2001/XMLSchema}element"):
+        n, t = e.get("name"), (e.get("type") or "string").split(":")[-1]
+        if not n or e.get("substitutionGroup"):
+            continue
+        if "Geometry" in t or "Point" in t or "Polygon" in t or "Surface" in t or "Curve" in t:
+            geom = (n, "Geometry")
+        else:
+            champs.append((n, t))
+    return champs, geom
+
+
+def _coords(texte, dim=2):
+    v = [float(x) for x in texte.split()]
+    return [v[i:i + dim][:2] for i in range(0, len(v), dim)]
+
+
+def _geom_gml(e):
+    """Élément géométrie GML 3.2 → géométrie GeoJSON (2D)."""
+    nom = e.tag.replace(NS_GML, "")
+    dim = int(e.get("srsDimension") or 2)
+
+    def anneau(r):
+        pl = r.find(".//" + NS_GML + "posList")
+        if pl is not None:
+            return _coords(pl.text or "", int(pl.get("srsDimension") or dim))
+        return [_coords(p.text or "")[0] for p in r.iter(NS_GML + "pos")]
+
+    if nom == "Point":
+        return {"type": "Point", "coordinates": _coords(e.find(NS_GML + "pos").text)[0]}
+    if nom == "LineString":
+        return {"type": "LineString", "coordinates": anneau(e)}
+    if nom == "Polygon":
+        ext = e.find(NS_GML + "exterior")
+        ints = e.findall(NS_GML + "interior")
+        return {"type": "Polygon", "coordinates": [anneau(ext)] + [anneau(i) for i in ints]}
+    if nom in ("MultiPoint", "MultiCurve", "MultiLineString", "MultiSurface", "MultiPolygon"):
+        parts = [_geom_gml(c) for m in e for c in m if isinstance(c.tag, str)]
+        if nom in ("MultiPoint",):
+            return {"type": "MultiPoint", "coordinates": [p["coordinates"] for p in parts]}
+        if nom in ("MultiCurve", "MultiLineString"):
+            return {"type": "MultiLineString", "coordinates": [p["coordinates"] for p in parts]}
+        return {"type": "MultiPolygon", "coordinates": [p["coordinates"] for p in parts if p["type"] == "Polygon"]
+                + [c for p in parts if p["type"] == "MultiPolygon" for c in p["coordinates"]]}
+    raise ValueError("géométrie GML non gérée : %s" % nom)
+
+
+def gml_vers_features(data):
+    """Réponse GetFeature GML 3.2 (WFS 2.0) → {"features": [...]} au format GeoJSON (id = gml:id)."""
+    import xml.etree.ElementTree as ET
+    r = ET.fromstring(data)
+    feats = []
+    for membre in r.iter("{http://www.opengis.net/wfs/2.0}member"):
+        for ft in membre:
+            props, geom = {}, None
+            for c in ft:
+                nom = c.tag.split("}")[-1]
+                if c.tag == NS_GML + "boundedBy":
+                    continue
+                enfants = [x for x in c if isinstance(x.tag, str)]
+                if enfants and enfants[0].tag.startswith(NS_GML):
+                    geom = _geom_gml(enfants[0])
+                else:
+                    t = (c.text or "").strip()
+                    props[nom] = t if t != "" else None
+            feats.append({"type": "Feature", "id": ft.get(NS_GML + "id"), "properties": props, "geometry": geom})
+    return {"type": "FeatureCollection", "features": feats}
 
 
 def http_get_bytes(url, timeout_ms=60000):
@@ -157,7 +272,7 @@ class TelechargementWfs(QgsTask):
     "remplacer" (bool)}]. Résultats dans self.resultats : [{"nom", "ok", "n", "attendu", "erreur", "duree"}]."""
 
     def __init__(self, travaux, relais, racine):
-        super().__init__("EPES – WFS Géoplateforme par pages", QgsTask.CanCancel)
+        super().__init__("EPES – WFS par pages ou par emprises", QgsTask.CanCancel)
         self.travaux, self.relais, self.racine = travaux, relais, racine
         self.resultats = []
 
@@ -249,6 +364,90 @@ class TelechargementWfs(QgsTask):
             pages += r
         return attendu, sorted(pages)
 
+    # ------------------------------------------------- découpage de l'emprise
+    def _hits(self, conn, bbox):
+        derniere = None
+        for essai in range(ESSAIS):
+            if self.isCanceled():
+                raise RuntimeError("annulé")
+            try:
+                return nombre_annonce(http_get_bytes(url_decoupe(conn, bbox, hits=True), timeout_ms=DELAI_PAGE_MS))
+            except Exception as e:
+                derniere = str(e)[:200]
+                if essai < ESSAIS - 1:
+                    time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
+        raise Incomplet("nombre d'entités impossible à obtenir (%s)" % derniere)
+
+    def _emprises(self, conn, bbox, n, profondeur=0):
+        """[(emprise, nombre)] couvrant bbox, chacune sous le plafond du serveur."""
+        plafond = int(conn.get("max_par_requete") or 500)
+        if n == 0:
+            return []
+        if n <= plafond:
+            return [(bbox, n)]
+        if profondeur >= PROFONDEUR_MAX:
+            raise Incomplet("emprise trop dense (%d entités sur moins de %.0f m)" % (n, bbox.width()))
+        from qgis.core import QgsRectangle
+        xm, ym = bbox.center().x(), bbox.center().y()
+        quarts = [QgsRectangle(bbox.xMinimum(), bbox.yMinimum(), xm, ym), QgsRectangle(xm, bbox.yMinimum(), bbox.xMaximum(), ym),
+                  QgsRectangle(bbox.xMinimum(), ym, xm, bbox.yMaximum()), QgsRectangle(xm, ym, bbox.xMaximum(), bbox.yMaximum())]
+        res = []
+        for q, nq in zip(quarts, en_parallele(lambda q: self._hits(conn, q), quarts)):
+            res += self._emprises(conn, q, nq, profondeur + 1)
+        return res
+
+    def _morceau(self, conn, i, bbox, attendu, dossier):
+        derniere = None
+        for essai in range(ESSAIS):
+            if self.isCanceled():
+                raise RuntimeError("annulé")
+            try:
+                data = http_get_bytes(url_decoupe(conn, bbox), timeout_ms=DELAI_PAGE_MS)
+                d = gml_vers_features(data)
+                n = len(d["features"])
+                if n >= attendu:        # la base vit : quelques entités de plus sont acceptées
+                    p = os.path.join(dossier, "p_%09d.json" % i)
+                    with open(p, "w", encoding="utf-8") as f:
+                        json.dump(d, f)
+                    return (i, p, n)
+                derniere = "%d entités reçues au lieu de %d" % (n, attendu)
+            except Exception as e:
+                derniere = str(e)[:200]
+            if essai < ESSAIS - 1:
+                self._msg("   emprise %d, essai %d : %s → nouvel essai" % (i + 1, essai + 1, derniere))
+                time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
+        raise Incomplet("emprise %d impossible à télécharger (%s)" % (i + 1, derniere))
+
+    def _telecharger_decoupe(self, t, dossier):
+        conn = t["conn"]
+        attendu = self._hits(conn, t["bbox"])
+        if attendu == 0:
+            return 0, []
+        morceaux = self._emprises(conn, t["bbox"], attendu)
+        self._msg("   %s : %d entités annoncées, %d emprise(s) de %d au plus (le service ne pagine pas)"
+                  % (t["nom"], attendu, len(morceaux), int(conn.get("max_par_requete") or 500)))
+        pages = en_parallele(lambda im: self._morceau(conn, im[0], im[1][0], im[1][1], dossier), list(enumerate(morceaux)))
+        return attendu, sorted(pages)
+
+    @staticmethod
+    def _type_geom(pages):
+        """Type de géométrie d'après les entités reçues (le schéma MapServer ne le précise pas)."""
+        types = set()
+        for _, p, _n in pages:
+            with open(p, encoding="utf-8") as f:
+                for ft in json.load(f)["features"]:
+                    if ft.get("geometry"):
+                        types.add(ft["geometry"]["type"])
+        if types <= {"Point"}:
+            return "Point"
+        if types <= {"Polygon", "MultiPolygon"}:
+            return "MultiPolygon"
+        if types <= {"LineString", "MultiLineString"}:
+            return "MultiLineString"
+        if types <= {"Point", "MultiPoint"}:
+            return "MultiPoint"
+        return "Geometry"
+
     # ---------------------------------------------------------------- écriture
     def _ecrire(self, t, champs, geom, pages, attendu):
         from osgeo import gdal, ogr, osr
@@ -322,6 +521,11 @@ class TelechargementWfs(QgsTask):
         return n, doublons
 
     def _nombre_actuel(self, t):
+        if est_decoupage(t["conn"]):
+            try:
+                return self._hits(t["conn"], t["bbox"])
+            except Exception:
+                return None
         try:
             d = json.loads(http_get_bytes(url_page(t["conn"], t["bbox"], 0, 1), timeout_ms=60000)
                            .decode("utf-8", "replace"))
@@ -359,18 +563,23 @@ class TelechargementWfs(QgsTask):
             res = {"nom": t["nom"], "ok": False, "n": 0, "attendu": None, "erreur": None, "km": t["km"]}
             dossier = tempfile.mkdtemp(prefix="epes_wfs_")
             try:
+                decoupe = est_decoupage(t["conn"])
                 for essai in range(ESSAIS):
                     try:
-                        champs, geom = schema(t["conn"])
+                        champs, geom = schema_xsd(t["conn"]) if decoupe else schema(t["conn"])
                         break
                     except Exception as e:
                         if essai == ESSAIS - 1 or self.isCanceled():
                             raise IOError("description de la couche (DescribeFeatureType) impossible : %s" % e)
                         time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
-                attendu, pages = self._telecharger(t, dossier)
+                attendu, pages = self._telecharger_decoupe(t, dossier) if decoupe else self._telecharger(t, dossier)
                 res["attendu"] = attendu
                 if attendu == 0:
                     res["ok"], res["vide"] = True, True
+                elif decoupe:
+                    geom = (geom[0], self._type_geom(pages))
+                    res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
+                    res["ok"] = True
                 else:
                     try:
                         res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
@@ -416,7 +625,7 @@ class TelechargementWfs(QgsTask):
             for km, rs in par_km.items():
                 lignes = ["=== EpesDataExtractor — %s ===" % datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
                           "Utilisateur : %s" % user, "Buffer : %.1f km" % km, "",
-                          "Couches vecteur (WFS Géoplateforme par pages, plugin EPES) :"]
+                          "Couches vecteur (WFS par pages ou par emprises, plugin EPES) :"]
                 for r in rs:
                     if not r["ok"]:
                         lignes.append("  ✗ %s — ERREUR : %s" % (r["nom"], r["erreur"]))

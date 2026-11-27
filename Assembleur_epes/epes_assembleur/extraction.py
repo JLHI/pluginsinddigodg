@@ -211,6 +211,12 @@ def est_wfs_geoplateforme(s):
     return src.get("type") == "wfs" and "data.geopf.fr" in src.get("conn", {}).get("base_url", "")
 
 
+def est_wfs_decoupe(s):
+    """WFS sans pagination, à télécharger par découpage de l'emprise (wfs_pages, conn « decoupage » : Géorisques)."""
+    src = source_config(s)
+    return src.get("type") == "wfs" and bool(src.get("conn", {}).get("decoupage"))
+
+
 def source_config(s):
     """Définition complète (sources.py ou supplémentaire) d'une entrée de la liste."""
     for g, d in DEFAULT_CONFIG["groups"].items():

@@ -8,7 +8,7 @@ from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
+    QProgressBar, QPushButton, QScrollArea, QSplitter, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsExpressionContextUtils, QgsProject, QgsProviderRegistry,
@@ -56,6 +56,7 @@ class DialogueGeneration(QDialog):
             self.log("Info extracteur : " + m)
         self.onglets.setCurrentIndex(onglet)
         self._onglet_change(onglet)
+        self._ajuster_taille()
 
     # ------------------------------------------------------------- interface
     def _construire(self):
@@ -64,10 +65,15 @@ class DialogueGeneration(QDialog):
         page = QWidget()
         lay = QVBoxLayout(page)
         lay.setContentsMargins(4, 4, 4, 4)
-        self.onglets.addTab(page, "Créer un projet")
-        self.onglets.addTab(self._construire_maj(), "Mettre à jour le projet ouvert")
+        # chaque onglet défile : la fenêtre tient sur un écran d'ordinateur portable, boutons toujours visibles
+        self.onglets.addTab(self._defilant(page), "Créer un projet")
+        self.onglets.addTab(self._defilant(self._construire_maj()), "Mettre à jour le projet ouvert")
         self.onglets.currentChanged.connect(self._onglet_change)
-        racine_lay.addWidget(self.onglets)
+        # onglets et journal séparés par une poignée (hauteur du journal réglable)
+        self.separateur = QSplitter(Qt.Vertical)
+        self.separateur.setChildrenCollapsible(False)
+        self.separateur.addWidget(self.onglets)
+        racine_lay.addWidget(self.separateur, 1)
 
         g1 = QGroupBox("Entrée")
         f1 = QFormLayout(g1)
@@ -139,7 +145,7 @@ class DialogueGeneration(QDialog):
         vc.addWidget(aide)
         self.arbre_cartes = QTreeWidget()
         self.arbre_cartes.setHeaderHidden(True)
-        self.arbre_cartes.setMinimumHeight(150)
+        self.arbre_cartes.setMinimumHeight(110)
         self.arbre_cartes.itemChanged.connect(self._carte_cochee)
         vc.addWidget(self.arbre_cartes)
         hc = QHBoxLayout()
@@ -168,7 +174,7 @@ class DialogueGeneration(QDialog):
         self.lb_donnees.setWordWrap(True)
         v3.addWidget(self.lb_donnees)
         self.lst_sources = QListWidget()
-        self.lst_sources.setMinimumHeight(150)
+        self.lst_sources.setMinimumHeight(110)
         self.lst_sources.itemChanged.connect(self._resumer_donnees)
         v3.addWidget(self.lst_sources)
         h3 = QHBoxLayout()
@@ -191,20 +197,25 @@ class DialogueGeneration(QDialog):
         self.barre.setRange(0, 1)
         self.barre.setValue(0)
         self.barre.setTextVisible(False)
-        lay.addWidget(self.barre)
         self.journal = QPlainTextEdit()
         self.journal.setReadOnly(True)
-        self.journal.setMinimumHeight(150)
-        lay.addWidget(self.journal)
+        self.journal.setMinimumHeight(50)
+        self.separateur.addWidget(self.journal)
+        self.separateur.setStretchFactor(0, 1)
+        self.separateur.setStretchFactor(1, 0)
+        self.separateur.setSizes([600, 90])
+        lay.addWidget(self.barre)
 
         bb = QDialogButtonBox(QDialogButtonBox.Close)
-        self.bt_annuler = QPushButton("Annuler le téléchargement")
+        self.bt_annuler = QPushButton("Annuler")
+        self.bt_annuler.setToolTip("Annuler le téléchargement en cours")
         self.bt_annuler.setEnabled(False)
         self.bt_annuler.clicked.connect(self._annuler)
         bb.addButton(self.bt_annuler, QDialogButtonBox.ActionRole)
-        self.bt_relancer = QPushButton("Relancer les téléchargements manquants")
-        self.bt_relancer.setToolTip("Télécharge seulement les données cochées encore absentes (ou en échec), "
-                                    "sans créer de projet. Les données présentes ne sont pas écrasées.")
+        self.bt_relancer = QPushButton("Télécharger seulement")
+        self.bt_relancer.setToolTip("Relancer les téléchargements manquants : télécharge seulement les données cochées "
+                                    "encore absentes (ou en échec), sans créer de projet. Les données présentes ne sont "
+                                    "pas écrasées.")
         self.bt_relancer.clicked.connect(self.telecharger_seulement)
         bb.addButton(self.bt_relancer, QDialogButtonBox.ActionRole)
         self.bt_go = QPushButton("Créer le projet")
@@ -213,6 +224,45 @@ class DialogueGeneration(QDialog):
         self.bt_go.clicked.connect(self.generer)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    @staticmethod
+    def _defilant(page):
+        zone = QScrollArea()
+        zone.setWidgetResizable(True)
+        zone.setFrameShape(QScrollArea.NoFrame)
+        zone.setWidget(page)
+        return zone
+
+    def _ajuster_taille(self):
+        """Fenêtre à la taille de l'écran disponible (barre des tâches déduite) ; position mémorisée."""
+        from qgis.PyQt.QtWidgets import QApplication
+        ecran = (self.screen() if hasattr(self, "screen") and self.screen() else QApplication.primaryScreen()).availableGeometry()
+        g = self.reglages.value(CLE_REGLAGES + "fenetre")
+        if g is not None:
+            try:
+                self.restoreGeometry(g)
+            except Exception:
+                pass
+        largeur = min(max(self.width(), 760), ecran.width() - 20)
+        hauteur = min(self.height() if g is not None else 900, ecran.height() - 40)
+        self.resize(largeur, hauteur)
+        x = min(max(self.x(), ecran.left()), ecran.right() - largeur)
+        y = min(max(self.y(), ecran.top()), ecran.bottom() - hauteur - 30)
+        self.move(x, max(y, ecran.top()))
+
+    def done(self, r):  # noqa: N802 — mémorise la taille et la position
+        try:
+            self.reglages.setValue(CLE_REGLAGES + "fenetre", self.saveGeometry())
+        except Exception:
+            pass
+        super().done(r)
+
+    def closeEvent(self, ev):  # noqa: N802
+        try:
+            self.reglages.setValue(CLE_REGLAGES + "fenetre", self.saveGeometry())
+        except Exception:
+            pass
+        super().closeEvent(ev)
 
     # ------------------------------------------------- onglet « Mettre à jour »
     def _construire_maj(self):
@@ -238,7 +288,7 @@ class DialogueGeneration(QDialog):
         g = QGroupBox("Données de la mission")
         v2 = QVBoxLayout(g)
         self.lst_etat = QListWidget()
-        self.lst_etat.setMinimumHeight(130)
+        self.lst_etat.setMinimumHeight(90)
         v2.addWidget(self.lst_etat)
         h = QHBoxLayout()
         self.bt_dl_maj = QPushButton("Télécharger les données manquantes")
@@ -1313,7 +1363,7 @@ class DialogueGeneration(QDialog):
                       if not os.path.exists(ex.fichier_cible(racine, s))]
         if manquantes:
             self.log("Toujours manquantes (%d) : %s" % (len(manquantes), ", ".join(manquantes)))
-            self.log("→ bouton « Relancer les téléchargements manquants » pour réessayer.")
+            self.log("→ bouton « Télécharger seulement » pour réessayer.")
         else:
             self.log("Toutes les données demandées sont présentes.")
         self._marquer_presentes()

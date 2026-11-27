@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.1)
+# EPES – Création de projet de mission (prototype 0.6.2)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -169,6 +169,23 @@ Mesures du 25/11/2026 sur la mission test (ZIP + 20 km) : avec l'extracteur, bâ
 7 min et urbanisme incomplet (prescriptions ponctuelles 2 584 / 3 247, linéaires 3 616 alors que le serveur en
 annonce 33 475) ; par pages, 4 pages arrivent en environ 2 s (9 à 33 s l'une après l'autre). Estimation pour
 le bâti : environ 1 min (téléchargement et écriture), à confirmer en conditions réelles.
+
+### Éolien terrestre : Géorisques (0.6.2)
+
+Trois sources nationales (groupe Paysage, `4-DATA VECTEUR/Milieu_humain`), issues de la base « Éolien terrestre »
+de Géorisques (outil national OREOL renseigné par les DREAL, mise à jour quotidienne) :
+
+| Donnée | Couche du service | Contenu |
+| --- | --- | --- |
+| `georisques_eolien_mat` | `ms:eolienne_wfs` (points) | un point par éolienne : nom du parc (`nom_usuel`), `statut_parc` (Autorisé, En instruction), `etat_parc` (En exploitation, En attente de construction, En construction, En démantèlement), hauteurs, puissance, diamètre du rotor, constructeur, balisage… |
+| `georisques_eolien_parc` | `ms:parc_wfs` (polygones) | parcs : exploitant, dates (dépôt, autorisation, mise en service…), statut, état |
+| `georisques_eolien_poste` | `ms:poste_livraison_wfs` (points) | postes de livraison |
+
+Limites : les éoliennes refusées, retirées, abandonnées ou démantelées n'y figurent pas ; tous les champs sont en
+texte (comme le service). Le service renvoie au plus 500 entités par requête et ne pagine pas : le plugin compte
+les entités de l'emprise, la découpe en quatre tant qu'une partie dépasse 500, et n'écrit la donnée que si le total
+annoncé est reçu (aucun repli sur l'extracteur, qui s'arrêterait à 500). Pas encore utilisées par les cartes des
+modèles (contexte éolien à reprendre dans le modèle Paysage éolien).
 
 ### Relancer les téléchargements ratés
 

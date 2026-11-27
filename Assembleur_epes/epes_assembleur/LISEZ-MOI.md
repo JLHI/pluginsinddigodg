@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.2)
+# EPES – Création de projet de mission (prototype 0.6.3)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -189,7 +189,7 @@ modèles (contexte éolien à reprendre dans le modèle Paysage éolien).
 
 ### Relancer les téléchargements ratés
 
-Le bouton **Relancer les téléchargements manquants** télécharge seulement les données cochées encore
+Le bouton **Télécharger seulement** (anciennement « Relancer les téléchargements manquants ») télécharge seulement les données cochées encore
 absentes, **sans créer de projet**. La liste signale :
 - « échec au dernier téléchargement » / « rien reçu au dernier téléchargement » (lu dans le journal de
   l'extracteur) : ces sources sont cochées d'office ;

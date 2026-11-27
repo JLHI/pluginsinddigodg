@@ -167,6 +167,51 @@ DEFAULT_CONFIG = {
                     "target": {"folder": "4-DATA VECTEUR/Tourisme"}
                 },
 
+                # -- Géorisques : éolien terrestre (base OREOL, mise à jour quotidienne) ; service MapServer limité à
+                #    500 entités par réponse, sans pagination : téléchargé par découpage de l'emprise (wfs_pages) --
+                {
+                    "id": "georisques_eolien_mat",
+                    "name": "Éolien - Mâts (Géorisques)",
+                    "type": "wfs",
+                    "nomenclature": "georisques_eolien_mat",
+                    "conn": {
+                        "base_url": "https://georisques.gouv.fr/services",
+                        "typename": "ms:eolienne_wfs",
+                        "version": "2.0.0",
+                        "decoupage": True,
+                        "max_par_requete": 500
+                    },
+                    "target": {"folder": "4-DATA VECTEUR/Milieu_humain"}
+                },
+                {
+                    "id": "georisques_eolien_parc",
+                    "name": "Éolien - Parcs (Géorisques)",
+                    "type": "wfs",
+                    "nomenclature": "georisques_eolien_parc",
+                    "conn": {
+                        "base_url": "https://georisques.gouv.fr/services",
+                        "typename": "ms:parc_wfs",
+                        "version": "2.0.0",
+                        "decoupage": True,
+                        "max_par_requete": 500
+                    },
+                    "target": {"folder": "4-DATA VECTEUR/Milieu_humain"}
+                },
+                {
+                    "id": "georisques_eolien_poste",
+                    "name": "Éolien - Postes de livraison (Géorisques)",
+                    "type": "wfs",
+                    "nomenclature": "georisques_eolien_poste",
+                    "conn": {
+                        "base_url": "https://georisques.gouv.fr/services",
+                        "typename": "ms:poste_livraison_wfs",
+                        "version": "2.0.0",
+                        "decoupage": True,
+                        "max_par_requete": 500
+                    },
+                    "target": {"folder": "4-DATA VECTEUR/Milieu_humain"}
+                },
+
                 # -- DATAtourisme --
                 {
                     "id": "dt_tourisme",

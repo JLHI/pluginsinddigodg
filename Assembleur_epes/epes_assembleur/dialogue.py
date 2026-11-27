@@ -6,6 +6,7 @@ import re
 
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
+    QSizePolicy,
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QScrollArea, QSplitter, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
@@ -51,7 +52,6 @@ class DialogueGeneration(QDialog):
         self._construire()
         self._charger_modeles()
         self._zip_change()
-        self._afficher_code()
         for m in ex.identifiants_manquants():
             self.log("Info extracteur : " + m)
         self.onglets.setCurrentIndex(onglet)
@@ -104,7 +104,7 @@ class DialogueGeneration(QDialog):
         h.addWidget(self.bt_modele)
         f2.addRow("Modèle :", h)
         self.lb_source = QLabel()
-        self.lb_source.setWordWrap(True)
+        self._une_ligne(self.lb_source)         # une seule ligne : détails dans l'infobulle
         self.lb_source.setOpenExternalLinks(False)
         self.lb_source.linkActivated.connect(self._changer_source)
         f2.addRow("", self.lb_source)
@@ -114,15 +114,16 @@ class DialogueGeneration(QDialog):
         self.fw_racine.fileChanged.connect(self._proposer_zip)
         self.fw_racine.fileChanged.connect(self._marquer_presentes)
         f2.addRow("Dossier de la mission :", self.fw_racine)
-        # N° de mission : 8 chiffres en tête du nom du dossier de mission (ex. « 10009560 - Largeasse »)
-        self.lb_code = QLabel()
-        self.lb_code.setWordWrap(True)
+        # N° de mission : 8 chiffres en tête du nom du dossier de mission (ex. « 10009560 - Largeasse »), lu
+        # automatiquement (0.6.4 : plus affiché ; avertissement dans le journal s'il est introuvable)
         self.fw_racine.fileChanged.connect(self._afficher_code)
-        f2.addRow("N° de mission :", self.lb_code)
         self.le_nom = QLineEdit()
-        f2.addRow("Nom du projet :", self.le_nom)
         self.le_client = QLineEdit()
-        f2.addRow("Client :", self.le_client)
+        hn = QHBoxLayout()                      # nom du projet et client sur une ligne (0.6.4)
+        hn.addWidget(self.le_nom, 3)
+        hn.addWidget(QLabel("Client :"))
+        hn.addWidget(self.le_client, 2)
+        f2.addRow("Nom du projet :", hn)
         self.fw_sortie = QgsFileWidget()
         self.fw_sortie.setStorageMode(QgsFileWidget.SaveFile)
         self.fw_sortie.setFilter("Projet QGIS (*.qgz)")
@@ -137,15 +138,15 @@ class DialogueGeneration(QDialog):
         pc = QWidget()
         vc = QVBoxLayout(pc)
         vc.setContentsMargins(4, 4, 4, 4)
-        aide = QLabel("Cartes du projet : celles du modèle choisi sont cochées d'office ; on peut en retirer et "
-                      "en ajouter d'autres modèles. « À la carte » : aucune carte cochée d'office. "
-                      "Les données de l'onglet « Données » suivent les cartes cochées.")
-        aide.setWordWrap(True)
+        aide = QLabel("Cartes du modèle cochées d'office ; les données suivent les cartes cochées.")
+        aide.setToolTip("Cartes du projet : celles du modèle choisi sont cochées d'office ; on peut en retirer et "
+                        "en ajouter d'autres modèles. « À la carte » : aucune carte cochée d'office. "
+                        "Les données de l'onglet « Données » suivent les cartes cochées.")
         aide.setStyleSheet("color: #555;")
-        vc.addWidget(aide)
+        vc.addWidget(self._une_ligne(aide))
         self.arbre_cartes = QTreeWidget()
         self.arbre_cartes.setHeaderHidden(True)
-        self.arbre_cartes.setMinimumHeight(110)
+        self.arbre_cartes.setMinimumHeight(90)
         self.arbre_cartes.itemChanged.connect(self._carte_cochee)
         vc.addWidget(self.arbre_cartes)
         hc = QHBoxLayout()
@@ -156,25 +157,23 @@ class DialogueGeneration(QDialog):
         hc.addStretch(1)
         vc.addLayout(hc)
         self.lb_cartes = QLabel("")
-        self.lb_cartes.setWordWrap(True)
         self.lb_cartes.setStyleSheet("font-weight: 600;")
-        vc.addWidget(self.lb_cartes)
+        vc.addWidget(self._une_ligne(self.lb_cartes))
         self.onglets_choix.addTab(pc, "Cartes")
         pd = QWidget()
         v3 = QVBoxLayout(pd)
         v3.setContentsMargins(4, 4, 4, 4)
         self.onglets_choix.addTab(pd, "Données")
-        regle = QLabel("Les données déjà présentes dans le dossier de mission ne sont jamais écrasées : "
-                       "elles sont conservées telles quelles et ne sont pas re-téléchargées.")
-        regle.setWordWrap(True)
+        regle = QLabel("Les données déjà présentes dans la mission ne sont jamais écrasées.")
+        regle.setToolTip("Les données déjà présentes dans le dossier de mission ne sont jamais écrasées : "
+                         "elles sont conservées telles quelles et ne sont pas re-téléchargées.")
         regle.setStyleSheet("color: #555;")
-        v3.addWidget(regle)
+        v3.addWidget(self._une_ligne(regle))
         self.lb_donnees = QLabel("")
         self.lb_donnees.setStyleSheet("font-weight: 600;")
-        self.lb_donnees.setWordWrap(True)
-        v3.addWidget(self.lb_donnees)
+        v3.addWidget(self._une_ligne(self.lb_donnees))
         self.lst_sources = QListWidget()
-        self.lst_sources.setMinimumHeight(110)
+        self.lst_sources.setMinimumHeight(90)
         self.lst_sources.itemChanged.connect(self._resumer_donnees)
         v3.addWidget(self.lst_sources)
         h3 = QHBoxLayout()
@@ -186,11 +185,9 @@ class DialogueGeneration(QDialog):
         v3.addLayout(h3)
         lay.addWidget(g3)
 
-        note = QLabel("Le projet courant sera fermé (il n'est pas enregistré automatiquement). "
-                      "Un projet existant n'est jamais écrasé.")
-        note.setWordWrap(True)
+        note = QLabel("Le projet ouvert sera fermé (non enregistré) ; un projet existant n'est jamais écrasé.")
         note.setStyleSheet("color: #555;")
-        lay.addWidget(note)
+        lay.addWidget(self._une_ligne(note))
         lay = racine_lay          # barre de progression, journal et boutons communs aux deux onglets
 
         self.barre = QProgressBar()
@@ -224,6 +221,15 @@ class DialogueGeneration(QDialog):
         self.bt_go.clicked.connect(self.generer)
         bb.rejected.connect(self.reject)
         lay.addWidget(bb)
+
+    @staticmethod
+    def _une_ligne(lb):
+        """Libellé sur une seule ligne qui n'élargit pas la fenêtre : le texte est coupé si la place manque
+        (texte complet dans l'infobulle, sauf infobulle déjà définie)."""
+        lb.setWordWrap(False)
+        lb.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        lb.setMinimumWidth(50)
+        return lb
 
     @staticmethod
     def _defilant(page):
@@ -764,12 +770,12 @@ class DialogueGeneration(QDialog):
                 else:
                     a_tel += 1
         n, m = getattr(self, "nb_cartes", (0, 0))
-        donnees = ("%d donnée(s) cochée(s) dans l'onglet Données : %d à télécharger, %d déjà présente(s)"
-                   % (a_tel + pres, a_tel, pres))
-        self.lb_cartes.setText(("%d carte(s) cochée(s) dans %d modèle(s) · " % (n, m) if n else "Aucune carte cochée · ")
-                               + donnees)
-        self.lb_cartes.setWordWrap(True)
-        self.lb_donnees.setText(donnees.replace(" dans l'onglet Données", "") + " — en tête de liste")
+        # une ligne courte (0.6.4) : pas de retour à la ligne, la fenêtre n'a plus besoin de défiler
+        donnees = "%d donnée(s) : %d à télécharger, %d déjà présente(s)" % (a_tel + pres, a_tel, pres)
+        self.lb_cartes.setText(("%d carte(s) · " % n if n else "Aucune carte cochée · ") + donnees)
+        self.lb_cartes.setToolTip(self.lb_cartes.text())
+        self.lb_donnees.setText(donnees)
+        self.lb_donnees.setToolTip(donnees + " — les données cochées sont placées en tête de liste")
 
     @staticmethod
     def _libelle(chemin, defaut):
@@ -781,21 +787,28 @@ class DialogueGeneration(QDialog):
             return defaut
 
     def _afficher_source(self):
+        """Ligne courte sous la liste des modèles ; le détail (versions, raison, dossier) est dans l'infobulle."""
         e = self.source_modeles
-        if e["publie"]:
-            m = e["meta"].get("modeles", {})
-            txt = "Source : %s (%s)" % (e["texte"], ", ".join("%s v%s" % (cm.libelle_modele(v), m[v].get("version", "?"))
-                                                              for v in sorted(m)))
-        else:
-            txt = "<span style='color:#b35900'>Source : %s</span>" % e["texte"]
+        meta = e.get("meta") or {}
         so = e.get("sources") or {}
+        details = ["Source des modèles : " + e["texte"]]
+        if e["publie"]:
+            m = meta.get("modeles", {})
+            details.append("Modèles : " + ", ".join("%s v%s" % (cm.libelle_modele(v), m[v].get("version", "?"))
+                                                   for v in sorted(m)))
+            txt = "Source : publication du %s" % ms._date(meta.get("publie_le"))
+        else:
+            txt = "<span style='color:#b35900'>Source : copie interne du plugin</span>"
         if so:
-            txt += " · %d sources de téléchargement %s" % (so["nombre"], "publiées" if so["origine"] == "publiees"
-                                                            else "de la copie interne")
+            txt += " · %d sources" % so["nombre"]
+            details.append("%d sources de téléchargement %s" % (so["nombre"], "publiées" if so["origine"] == "publiees"
+                                                                  else "de la copie interne"))
         if so.get("ignorees"):
-            txt += "<br><span style='color:#b35900'>Sources ignorées : %s</span>" % " ; ".join(so["ignorees"])
+            txt += " · <span style='color:#b35900'>%d ignorée(s)</span>" % len(so["ignorees"])
+            details.append("Sources ignorées : " + " ; ".join(so["ignorees"]))
+        details.append("Dossier de publication : " + e["dossier_publication"])
         self.lb_source.setText("<small>%s · <a href='changer'>changer…</a></small>" % txt)
-        self.lb_source.setToolTip("Dossier de publication : %s" % e["dossier_publication"])
+        self.lb_source.setToolTip("\n".join(details))
 
     def _changer_source(self, _lien=None):
         e = self.source_modeles
@@ -967,14 +980,14 @@ class DialogueGeneration(QDialog):
         return m.group(1) if m else ""
 
     def _afficher_code(self, *a):
-        code = self.code_mission()
-        if code:
-            self.lb_code.setText(code)
-        elif self.fw_racine.filePath():
-            self.lb_code.setText("<span style='color:#b35900'>introuvable : le nom du dossier de la mission doit "
-                                 "commencer par le N° à 8 chiffres (ex. « 10009560 - … »)</span>")
-        else:
-            self.lb_code.setText("<span style='color:#777'>lu dans le nom du dossier de la mission</span>")
+        """Avertit dans le journal si le N° de mission (8 chiffres en tête du dossier) est introuvable."""
+        racine = self.fw_racine.filePath()
+        if not hasattr(self, "journal"):
+            return
+        if racine and not self.code_mission() and racine != getattr(self, "_code_signale", None):
+            self._code_signale = racine
+            self.log("Attention : N° de mission introuvable – le nom du dossier de la mission doit commencer par le "
+                     "N° à 8 chiffres (ex. « 10009560 - … »).")
 
     def _proposer_zip(self, *a):
         """Dossier de mission choisi et ZIP vide : proposer <mission>/4-DATA VECTEUR/Projet/zip.shp s'il existe."""

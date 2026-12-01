@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.6)
+# EPES – Création de projet de mission (prototype 0.6.7)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,14 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.7 – libellé des modèles (01/12/2026)
+
+Le libellé affiché dans la liste « Modèle », l'arbre des cartes et l'infobulle « Source » peut être fixé par modèle
+(`libelle` dans `6-CODE/config_transitoire/volets.json`, publié dans `projet.json`). Le modèle Paysage éolien de la
+nouvelle charte s'affiche « Paysage éolien – Nouvelle charte ». Sans libellé, il est déduit de l'identifiant comme
+avant. Les noms écrits dans les projets (groupe de tête et suffixe des thèmes d'un projet à plusieurs modèles) ne
+changent pas.
 
 ## 0.6.6 – résumé de l'onglet Cartes en haut (27/11/2026)
 

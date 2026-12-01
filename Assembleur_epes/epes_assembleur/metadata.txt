@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : le fichier de la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.6.9
+version=0.6.10
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.6.9 (01/12/2026) : choix « À la donnée (choisir les données) » dans la liste des modèles — téléchargement des seules données cochées dans la mission, sans projet, carte ni style ; périmètre saisi appliqué à toutes les données (pas de plafond EIE).
+changelog=0.6.10 (01/12/2026) : « À la carte » ajoute les cartes cochées au projet en cours (groupe du modèle, rien n'est retiré ni enregistré) au lieu de créer un nouveau projet ; « À la donnée » affiche les données cochées dans le projet en cours (groupe « Données téléchargées (EPES) », sans style), y compris celles déjà présentes dans la mission.
+  0.6.9 (01/12/2026) : choix « À la donnée (choisir les données) » dans la liste des modèles — téléchargement des seules données cochées dans la mission, sans projet, carte ni style ; périmètre saisi appliqué à toutes les données (pas de plafond EIE).
   0.6.8 (01/12/2026) : champs gardés au téléchargement réglables par donnée (Listing données › colonne « champs », vide = tous) ; réseau routier : 5 champs (45 → 6,7 Mo sur la zone du modèle), végétation : 2 champs ; contrôle à la publication des champs utilisés par les modèles.
   0.6.7 (01/12/2026) : libellé des modèles réglable (« libelle » dans volets.json, publié avec le modèle) — le modèle Paysage éolien s'affiche « Paysage éolien – Nouvelle charte » ; noms écrits dans les projets inchangés.
   0.6.6 (27/11/2026) : onglet Cartes — résumé (cartes, données à télécharger / déjà présentes) placé en haut, comme dans l'onglet Données.

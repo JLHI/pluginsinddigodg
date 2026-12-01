@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.9)
+# EPES – Création de projet de mission (prototype 0.6.10)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,19 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.10 – « À la carte » et « À la donnée » dans le projet en cours (01/12/2026)
+
+- **À la carte** : le bouton devient « Ajouter au projet en cours ». Les cartes cochées (couches, styles, thèmes, mises
+  en page) sont ajoutées au projet ouvert, chaque modèle dans son groupe (ex. « EIE éolien », « EIE éolien (2) » si le
+  nom est pris). Rien n'est retiré ni enregistré (Projet › Enregistrer) ; les variables existantes restent, seules les
+  manquantes sont ajoutées ; `@epes_modeles` et `@epes_cartes` sont complétées (Compléter, Mettre à jour). Projet vide :
+  projet construit comme à la création (variables, gabarits GALET), sans être enregistré. Pour un nouveau projet
+  « À la carte » : Projet › Nouveau dans QGIS, puis « Ajouter au projet en cours ». Les couches communes à plusieurs
+  modèles (fonds, communes…) sont ajoutées une seconde fois dans le groupe du modèle ajouté.
+- **À la donnée** : après le téléchargement, les données cochées présentes dans la mission sont affichées dans le projet
+  en cours, sans style, dans le groupe « Données téléchargées (EPES) » ; une donnée déjà présente dans la mission reste
+  cochable (affichée sans nouveau téléchargement) ; une donnée déjà chargée dans le projet n'est pas ajoutée deux fois.
 
 ## 0.6.9 – « À la donnée » (01/12/2026)
 

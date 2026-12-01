@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.10)
+# EPES – Création de projet de mission (prototype 0.6.11)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,16 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.11 – Entrée : ZIP ou vue de la carte QGIS (01/12/2026)
+
+- Groupe **Entrée** : choix « Fichier ZIP » (comme avant) ou « **Vue de la carte QGIS** ». Avec la vue, l'emprise est le
+  rectangle affiché dans la carte au moment du lancement (taille rappelée sous le choix, en km, Lambert 93), agrandi de la
+  **marge** saisie (vide = 0,5 km, minimum de l'extracteur). Le journal note l'emprise utilisée (coordonnées L93).
+- Utilisable pour **« À la donnée »** et **« Télécharger seulement »**. La création de projet et l'ajout de cartes
+  (« À la carte ») demandent toujours la ZIP : elle est affichée sur les cartes et sert aux emprises et aux calculs.
+- Vue + marge de plus de 100 km de côté : confirmation demandée (téléchargement long et volumineux).
+- L'onglet « Mettre à jour le projet ouvert » repart toujours de la ZIP du projet (choix remis sur « Fichier ZIP »).
 
 ## 0.6.10 – « À la carte » et « À la donnée » dans le projet en cours (01/12/2026)
 

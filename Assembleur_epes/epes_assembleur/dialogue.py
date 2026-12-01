@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import time
 
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
@@ -1172,6 +1173,7 @@ class DialogueGeneration(QDialog):
         if km < ex.DISTANCE_MIN_KM:
             self._erreur("L'extracteur demande un périmètre d'au moins %s km." % ex.DISTANCE_MIN_KM)
             return False
+        self.debut_telechargement = time.time()     # fichiers écrits après : champs réduits (0.6.8)
         forcer = getattr(self, "forcer", set())
         selection = [s for s in selection if s["nomenclature"] in forcer
                      or not os.path.exists(ex.fichier_cible(racine, s))]
@@ -1341,6 +1343,32 @@ class DialogueGeneration(QDialog):
         self._assembler()
         return True
 
+    def _reduire_champs(self, racine):
+        """Listing données › colonne « champs » (0.6.8) : ne garder que ces champs dans les données téléchargées à
+        l'instant. Les WFS de la Géoplateforme et de Géorisques sont déjà écrits ainsi ; les autres sources sont
+        réduites ici. Une donnée présente avant le téléchargement n'est jamais modifiée."""
+        debut = getattr(self, "debut_telechargement", None)
+        if debut is None or getattr(self, "champs_reduits", None) == debut:
+            return
+        self.champs_reduits = debut
+        for s in getattr(self, "attendues", []):
+            if s.get("groupe") == "Tables":
+                continue
+            garder = ex.champs_a_garder(ex.source_config(s).get("conn"))
+            cible = ex.fichier_cible(racine, s)
+            if (not garder or not cible.lower().endswith(".gpkg") or not os.path.exists(cible)
+                    or os.path.getmtime(cible) < debut - 2):
+                continue
+            try:
+                retires, absents = ex.garder_champs(cible, s["nomenclature"], garder)
+            except Exception as e:
+                self.log("   %s : champs non réduits (%s)" % (s["nom"], e))
+                continue
+            if retires:
+                self.log("   %s : %d champ(s) retiré(s) ; gardés : %s" % (s["nom"], len(retires), ", ".join(garder)))
+            if absents:
+                self.log("   %s : champ(s) demandé(s) absent(s) de la donnée : %s" % (s["nom"], ", ".join(absents)))
+
     def _extraction_finie(self, ok):
         self.log("Téléchargement %s." % ("terminé" if ok else "interrompu ou en échec (voir messages ci-dessus)"))
         self.extraction = None
@@ -1348,6 +1376,7 @@ class DialogueGeneration(QDialog):
         if hasattr(self, "delai_reseau"):
             ex.retablir_delai_reseau(self.delai_reseau)
         racine = self.contexte["racine"]
+        self._reduire_champs(racine)
         mnt = [s for s in getattr(self, "attendues", []) if ex.est_mnt_ign(s)
                and not os.path.exists(ex.fichier_cible(racine, s))]
         if mnt and not getattr(self, "mnt_tente", False) and getattr(self, "bbox_extraction", None) is not None:

@@ -65,6 +65,14 @@ NS_GML = "{http://www.opengis.net/gml/3.2}"
 PROFONDEUR_MAX = 10            # découpage : 4^10 emprises au plus (jamais atteint en pratique)
 
 
+def champs_conn(conn):
+    """Champs à garder (Listing › colonne « champs », 0.6.8) ; vide = tous. Même règle que extraction.champs_a_garder."""
+    v = (conn or {}).get("champs") or []
+    if isinstance(v, str):
+        v = v.split("|")
+    return [x.strip() for x in v if x and x.strip()]
+
+
 def est_decoupage(conn):
     return bool(conn.get("decoupage"))
 
@@ -465,6 +473,12 @@ class TelechargementWfs(QgsTask):
         srs.ImportFromEPSG(2154)
         gtype = getattr(ogr, GEOM.get(geom[1], "wkbUnknown"))
         lyr = ds.CreateLayer(t["couche"], srs, gtype, ["GEOMETRY_NAME=geom", "FID=fid"])
+        garder = champs_conn(t.get("conn"))
+        if garder:                       # Listing › colonne « champs » (0.6.8) : les autres ne sont pas écrits
+            absents = [x for x in garder if x.lower() not in {n.lower() for n, _ in champs}]
+            champs = [(n, ty) for n, ty in champs if n.lower() in {x.lower() for x in garder}]
+            if absents:
+                self._msg("   %s : champ(s) demandé(s) absent(s) de la donnée : %s" % (t["nom"], ", ".join(absents)))
         types = {"int": ogr.OFTInteger, "integer": ogr.OFTInteger, "short": ogr.OFTInteger,
                  "long": ogr.OFTInteger64, "number": ogr.OFTReal, "double": ogr.OFTReal, "decimal": ogr.OFTReal,
                  "float": ogr.OFTReal, "date-time": ogr.OFTDateTime, "dateTime": ogr.OFTDateTime}

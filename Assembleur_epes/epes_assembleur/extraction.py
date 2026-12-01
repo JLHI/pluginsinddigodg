@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """Pilotage de l'extracteur EPES intégré (téléchargement des données sur ZIP + périmètre)."""
 import os
+import shutil
 
 from qgis.PyQt.QtCore import QObject, pyqtSignal
 from qgis.core import (
@@ -88,6 +89,53 @@ def nomenclatures_du_modele(couches, derivations=None):
     res = {c["origine"].split(":", 1)[1] for c in couches if c["origine"].startswith("extracteur:")}
     res |= {d["nomenclature_extracteur"] for d in (derivations or []) if d.get("nomenclature_extracteur")}
     return res
+
+
+def champs_a_garder(conn):
+    """Champs à garder au téléchargement (Listing données › colonne « champs », plugin 0.6.8) : liste de noms, vide =
+    tous les champs. La géométrie et l'identifiant interne (fid) sont toujours gardés."""
+    v = (conn or {}).get("champs") or []
+    if isinstance(v, str):
+        v = [x.strip() for x in v.split("|")]
+    return [x for x in v if x]
+
+
+def garder_champs(chemin, couche, garder):
+    """Ne garde que les champs « garder » dans la couche d'un GeoPackage téléchargé (couche recopiée dans le même
+    fichier, puis fichier compacté). Retour (retirés, absents) ; ne fait rien s'il n'y a rien à retirer.
+    Exemple mesuré : BD TOPO tronçons de route, 86 → 5 champs, 45 → 6,7 Mo, 0,6 s."""
+    import tempfile
+    from osgeo import gdal, ogr
+    gdal.UseExceptions()
+    ogr.UseExceptions()
+    ds = ogr.Open(chemin)
+    lyr = ds.GetLayerByName(couche) if couche else None
+    if lyr is None:
+        if ds.GetLayerCount() != 1:
+            return [], []
+        lyr = ds.GetLayer(0)
+    nom = lyr.GetName()
+    d = lyr.GetLayerDefn()
+    noms = [d.GetFieldDefn(i).GetName() for i in range(d.GetFieldCount())]
+    ds = None
+    bas = {n.lower(): n for n in noms}
+    gardes = [bas[x.lower()] for x in garder if x.lower() in bas]
+    absents = [x for x in garder if x.lower() not in bas]
+    retires = [n for n in noms if n not in gardes]
+    if not retires:
+        return [], absents
+    tmp = os.path.join(tempfile.mkdtemp(prefix="epes_champs_"), "c.gpkg")
+    gdal.VectorTranslate(tmp, chemin, layers=[nom], selectFields=gardes)
+    gdal.VectorTranslate(chemin, tmp, accessMode="overwrite", layerName=nom)
+    shutil.rmtree(os.path.dirname(tmp), ignore_errors=True)
+    try:
+        ds = ogr.Open(chemin, 1)
+        ds.ExecuteSQL("VACUUM")
+    except Exception:
+        pass                       # fichier ouvert ailleurs : compactage au prochain passage, sans conséquence
+    finally:
+        ds = None
+    return retires, absents
 
 
 def fichier_cible(racine, s):

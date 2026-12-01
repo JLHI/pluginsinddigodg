@@ -31,6 +31,14 @@ def _json(dossier, nom, defaut):
         return defaut
 
 
+def libelle_affiche(dossier):
+    """Libellé affiché dans la fenêtre (liste des modèles, arbre des cartes) : « libelle » publié avec le modèle
+    (6-CODE/config_transitoire/volets.json, 0.6.7 ; ex. « Paysage éolien – Nouvelle charte »), sinon libelle_modele().
+    Les noms écrits dans les projets (groupe de tête, suffixe des thèmes, retrouvés par « Compléter ») restent ceux
+    de libelle_modele() : les projets existants ne sont pas touchés."""
+    return _json(dossier, "projet.json", {}).get("libelle") or libelle_modele(dossier)
+
+
 def libelle_modele(dossier):
     """« EIE éolien », « Paysage PV »… d'après le nom du dossier de composants (eie_eolien_ei…)."""
     nom = os.path.basename(os.path.normpath(dossier))

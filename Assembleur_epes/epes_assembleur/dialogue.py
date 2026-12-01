@@ -686,7 +686,7 @@ class DialogueGeneration(QDialog):
             self.cfg_extraction[d] = e
             ex.ajouter_sources(e.get("sources_supplementaires", []))
             ex.ajouter_tables(e.get("tables_supplementaires", []))
-            top = QTreeWidgetItem(["%s – %d cartes" % (cm.libelle_modele(d), len(cm.cartes(d)))])
+            top = QTreeWidgetItem(["%s – %d cartes" % (cm.libelle_affiche(d), len(cm.cartes(d)))])
             top.setFlags(top.flags() | Qt.ItemIsUserCheckable | Qt.ItemIsAutoTristate)
             top.setData(0, Qt.UserRole, (d, None))
             for c in cm.cartes(d):
@@ -783,7 +783,7 @@ class DialogueGeneration(QDialog):
         try:
             with open(os.path.join(chemin, "projet.json"), encoding="utf-8") as f:
                 v = json.load(f).get("variables", {})
-            return "%s – v%s" % (cm.libelle_modele(chemin), v.get("epes_modele_version", "?"))
+            return "%s – v%s" % (cm.libelle_affiche(chemin), v.get("epes_modele_version", "?"))
         except Exception:
             return defaut
 
@@ -795,7 +795,8 @@ class DialogueGeneration(QDialog):
         details = ["Source des modèles : " + e["texte"]]
         if e["publie"]:
             m = meta.get("modeles", {})
-            details.append("Modèles : " + ", ".join("%s v%s" % (cm.libelle_modele(v), m[v].get("version", "?"))
+            details.append("Modèles : " + ", ".join("%s v%s" % (cm.libelle_affiche(os.path.join(e["dossier_modeles"], v)),
+                                                              m[v].get("version", "?"))
                                                    for v in sorted(m)))
             txt = "Source : publication du %s" % ms._date(meta.get("publie_le"))
         else:

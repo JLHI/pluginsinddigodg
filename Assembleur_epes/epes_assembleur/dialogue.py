@@ -35,6 +35,7 @@ A_LA_DONNEE = "__a_la_donnee__"
 NOTE_CREATION = "Le projet ouvert sera fermé (non enregistré) ; un projet existant n'est jamais écrasé."
 NOTE_DONNEES = ("Aucun projet n'est créé ni fermé : les données cochées sont téléchargées puis affichées dans le "
                 "projet en cours.")
+NOTE_CARTE = "Les cartes cochées sont ajoutées au projet en cours : rien n'est retiré ni enregistré automatiquement."
 GROUPE_DONNEES = "Données téléchargées (EPES)"   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
 RX_CODE_MISSION = re.compile(r"^(\d{8})(?!\d)")    # N° de mission en tête du nom du dossier (8 chiffres)       # entrée « À la carte » de la liste des modèles
 
@@ -688,16 +689,19 @@ class DialogueGeneration(QDialog):
         """« À la donnée » : téléchargement des données cochées seulement (ni projet, ni carte, ni style) ;
         sinon la fenêtre habituelle."""
         seul = self._a_la_donnee()
+        carte = self.cb_modele.currentData() == A_LA_CARTE      # 0.6.10 : ajout au projet en cours
         libre = not getattr(self, "en_cours", False)
         self.onglets_choix.setTabEnabled(0, not seul)
         if seul:
             self.onglets_choix.setCurrentIndex(1)
-        for w in (self.le_nom, self.le_client, self.fw_sortie):
+        for w in (self.le_nom, self.le_client):
             w.setEnabled(libre and not seul)
+        self.fw_sortie.setEnabled(libre and not seul and not carte)
+        self.bt_go.setText("Ajouter au projet en cours" if carte else "Créer le projet")
         self.bt_go.setEnabled(libre and not seul)
         self.bt_go.setDefault(not seul)
         self.bt_donnees_cartes.setEnabled(not seul)
-        self.lb_note.setText(NOTE_DONNEES if seul else NOTE_CREATION)
+        self.lb_note.setText(NOTE_DONNEES if seul else NOTE_CARTE if carte else NOTE_CREATION)
         self.bt_relancer.setDefault(seul)
         self.bt_relancer.setText("Télécharger les données" if seul else "Télécharger seulement")
         self.bt_relancer.setToolTip(
@@ -1042,11 +1046,11 @@ class DialogueGeneration(QDialog):
     def _proposer_sortie(self, *a):
         racine = self.fw_racine.filePath()
         a_la_carte = self.cb_modele.currentData() == A_LA_CARTE
-        if self._a_la_donnee():         # aucun projet créé
-            if self.fw_sortie.filePath() and self.fw_sortie.filePath() == getattr(self, "sortie_proposee", None):
-                self.fw_sortie.setFilePath("")
+        if self._a_la_donnee() or a_la_carte:         # aucun projet créé : projet en cours
+            self.fw_sortie.setFilePath("")
             try:
-                self.fw_sortie.lineEdit().setPlaceholderText("aucun projet créé (« À la donnée »)")
+                self.fw_sortie.lineEdit().setPlaceholderText(
+                    "aucun projet créé (« À la donnée »)" if not a_la_carte else "cartes ajoutées au projet en cours")
             except AttributeError:
                 pass
             return
@@ -1369,26 +1373,30 @@ class DialogueGeneration(QDialog):
         if not plan:
             return self._erreur("Aucune carte cochée (onglet « Cartes »).")
         composants = plan[0]["dossier"]
-        if not sortie:
-            return self._erreur("Indiquez le projet à créer (nom à saisir pour un projet « À la carte »).")
-        if not sortie.lower().endswith(".qgz"):
+        ajout = self.cb_modele.currentData() == A_LA_CARTE     # 0.6.10 : cartes ajoutées au projet en cours
+        if ajout:
+            sortie = None
+        elif not sortie:
+            return self._erreur("Indiquez le projet à créer.")
+        elif not sortie.lower().endswith(".qgz"):
             sortie += ".qgz"
-        if not self.code_mission():
+        if not self.code_mission() and (not ajout or not QgsProject.instance().mapLayers()):
             rep = QMessageBox.question(self, "EPES", "N° de mission introuvable : le nom du dossier de la mission "
                                        "ne commence pas par 8 chiffres (ex. « 10009560 - … »).\n\nLa variable "
                                        "@code_mission restera vide. Continuer ?")
             if rep != QMessageBox.Yes:
                 return False
-        if os.path.exists(sortie):
+        if not ajout and os.path.exists(sortie):
             return self._erreur("Le projet existe déjà :\n%s\n\nIl n'est jamais écrasé. Choisissez un autre nom." % sortie)
-        if QgsProject.instance().isDirty():
+        if not ajout and QgsProject.instance().isDirty():
             rep = QMessageBox.question(self, "EPES", "Le projet courant a des modifications non enregistrées.\n"
                                        "Il sera fermé sans enregistrement à la fin du traitement. Continuer ?")
             if rep != QMessageBox.Yes:
                 return False
         self.mode = "creation"
         self.contexte = {"zip_source": zip_l.source(), "zip_nom": zip_l.name(), "zip_prov": zip_l.providerType(),
-                         "km": km, "racine": racine, "sortie": sortie, "composants": composants, "plan": plan}
+                         "km": km, "racine": racine, "sortie": sortie, "composants": composants, "plan": plan,
+                         "ajout": ajout}
         self.zip_prov = zip_l.providerType()
         self.journal.clear()
         selection = self._selection(racine)
@@ -1592,28 +1600,69 @@ class DialogueGeneration(QDialog):
             if not zip_copie.isValid():
                 raise RuntimeError("La source de la ZIP n'est pas lisible.")
             plan = c["plan"]
-            self.log("2/2 – Création du projet : %s" % self._decrire(plan))
-            prj.clear()
-            prj.setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
-            os.makedirs(os.path.dirname(c["sortie"]), exist_ok=True)
-            prj.setFileName(c["sortie"])
+            ajout = bool(c.get("ajout"))
+            vide = not prj.mapLayers()
+            if ajout:
+                # « À la carte » (0.6.10) : cartes ajoutées au projet en cours, rien n'est retiré ni enregistré.
+                # Projet vide : premier modèle « principal » (variables, gabarits GALET) ; sinon chaque modèle va
+                # dans son propre groupe, les variables existantes restent (seules les manquantes sont ajoutées).
+                self.log("2/2 – Ajout au projet en cours : %s" % self._decrire(plan))
+                if vide:
+                    prj.setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
+                else:
+                    pris = {g.name() for g in prj.layerTreeRoot().children() if hasattr(g, "addLayer")}
+                    for pl in plan:
+                        nom, n = pl["groupe"] or pl["libelle"], 2
+                        base = nom
+                        while nom in pris:
+                            nom, n = "%s (%d)" % (base, n), n + 1
+                        pl["groupe"] = nom
+                        pris.add(nom)
+            else:
+                self.log("2/2 – Création du projet : %s" % self._decrire(plan))
+                prj.clear()
+                prj.setCrs(QgsCoordinateReferenceSystem("EPSG:2154"))
+                os.makedirs(os.path.dirname(c["sortie"]), exist_ok=True)
+                prj.setFileName(c["sortie"])
             valeurs = {"code_mission": self.code_mission(),
                        "nom_projet_epes": self.le_nom.text().strip(),
                        "nom_client": self.le_client.text().strip()}
+            sc = QgsExpressionContextUtils.projectScope(prj)
+            anciens_modeles = [m for m in str(sc.variable("epes_modeles") or "").split(",") if m] if ajout else []
+            anciennes_cartes = {}
+            if ajout:
+                for part in str(sc.variable("epes_cartes") or "").split(";"):
+                    m, _, cs = part.partition(":")
+                    if m.strip():
+                        anciennes_cartes[m.strip()] = [x.strip() for x in cs.split(",") if x.strip()]
             rapports = []
             for i, pl in enumerate(plan):
-                if len(plan) > 1:
+                if len(plan) > 1 or ajout:
                     self.log("— %s" % pl["libelle"])
                 rapports.append((pl, Assembleur(prj, pl["dossier"], c["racine"], zip_copie, c["km"], valeurs,
                                                 journal=self.log, recalculer=getattr(self, "recalculer", False),
                                                 cartes=pl["cartes"], groupe=pl["groupe"], suffixe=pl["libelle"],
-                                                principal=(i == 0), controler=(i == len(plan) - 1)).executer()))
+                                                principal=(i == 0 and (not ajout or vide)),
+                                                controler=(i == len(plan) - 1)).executer()))
+            cartes = dict(anciennes_cartes)
+            for pl in plan:
+                v = os.path.basename(pl["dossier"])
+                cartes[v] = list(dict.fromkeys(cartes.get(v, []) + pl["codes"]))
             QgsExpressionContextUtils.setProjectVariable(prj, "epes_cartes", "; ".join(
-                "%s : %s" % (os.path.basename(pl["dossier"]), ",".join(pl["codes"])) for pl in plan))
-            QgsExpressionContextUtils.setProjectVariable(prj, "epes_modeles", ",".join(
-                os.path.basename(pl["dossier"]) for pl in plan))
+                "%s : %s" % (v, ",".join(cs)) for v, cs in cartes.items()))
+            QgsExpressionContextUtils.setProjectVariable(prj, "epes_modeles", ",".join(dict.fromkeys(
+                anciens_modeles + [os.path.basename(pl["dossier"]) for pl in plan])))
             texte = "\n\n".join(("=== %s ===\n" % pl["libelle"] if len(plan) > 1 else "") + r.texte()
                                  for pl, r in rapports)
+            if ajout:
+                prj.setDirty(True)
+                self.log("")
+                self.log(texte)
+                self.log("\nCartes ajoutées au projet en cours : %s. Le projet n'est PAS enregistré "
+                         "(Projet › Enregistrer)." % self._decrire(plan))
+                if self.iface:
+                    self.iface.mapCanvas().refresh()
+                return
             ok = prj.write()
             chemin_rapport = os.path.splitext(c["sortie"])[0] + "_rapport_generation.txt"
             with open(chemin_rapport, "w", encoding="utf-8") as f:

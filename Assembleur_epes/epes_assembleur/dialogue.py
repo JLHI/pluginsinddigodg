@@ -14,7 +14,7 @@ from qgis.PyQt.QtWidgets import (
 )
 from qgis.core import (
     QgsApplication, QgsCoordinateReferenceSystem, QgsExpressionContextUtils, QgsProject, QgsProviderRegistry,
-    QgsVectorLayer, QgsWkbTypes,
+    QgsRasterLayer, QgsVectorLayer, QgsWkbTypes,
 )
 from qgis.gui import QgsFileWidget
 
@@ -33,7 +33,9 @@ ZIP_PAR_DEFAUT = os.path.join("4-DATA VECTEUR", "Projet", "zip.shp")
 A_LA_CARTE = "__a_la_carte__"
 A_LA_DONNEE = "__a_la_donnee__"
 NOTE_CREATION = "Le projet ouvert sera fermé (non enregistré) ; un projet existant n'est jamais écrasé."
-NOTE_DONNEES = "Aucun projet n'est créé ni fermé : seules les données cochées sont téléchargées dans la mission."   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
+NOTE_DONNEES = ("Aucun projet n'est créé ni fermé : les données cochées sont téléchargées puis affichées dans le "
+                "projet en cours.")
+GROUPE_DONNEES = "Données téléchargées (EPES)"   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
 RX_CODE_MISSION = re.compile(r"^(\d{8})(?!\d)")    # N° de mission en tête du nom du dossier (8 chiffres)       # entrée « À la carte » de la liste des modèles
 
 
@@ -934,6 +936,9 @@ class DialogueGeneration(QDialog):
                 it.setText(base + "   (fichier incomplet, vide ou illisible : cocher pour le relancer)")
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
                 it.setCheckState(Qt.Unchecked)
+            elif present and self._a_la_donnee():
+                it.setText(base + "   (déjà présente : affichée sans nouveau téléchargement)")
+                it.setFlags(fl | Qt.ItemIsUserCheckable)
             elif present:
                 it.setText(base + "   (déjà présente, conservée)")
                 it.setFlags(fl & ~Qt.ItemIsUserCheckable)
@@ -1336,12 +1341,14 @@ class DialogueGeneration(QDialog):
         if not entree:
             return False
         zip_l, km, racine = entree
-        self.mode = "telechargement"
+        self.mode = "donnee" if self._a_la_donnee() else "telechargement"
         self.journal.clear()
         zip_src, self.zip_prov = zip_l.source(), zip_l.providerType()
         selection = self._selection(racine)
         if not selection:
             self.log("Rien à télécharger : toutes les données cochées sont présentes.")
+            if self.mode == "donnee":
+                self._afficher_donnees(racine)
             return True
         if not self._preparer_remplacement(racine):
             return False
@@ -1467,12 +1474,64 @@ class DialogueGeneration(QDialog):
         elif self.mode == "aepe":
             self._apres_aepe()
         else:
+            if self.mode == "donnee":
+                self._afficher_donnees(racine)
             self._occupe(False)
             if getattr(self, "completer_apres", False):
                 self.completer_apres = False
                 self._lancer_maj("completer_projet")
             elif self.onglets.currentIndex() == 1:
                 self._rafraichir_maj()
+
+    def _afficher_donnees(self, racine):
+        """« À la donnée » (0.6.10) : charge dans le projet en cours, sans style, les données cochées présentes dans
+        la mission (téléchargées ou déjà là), dans le groupe « Données téléchargées (EPES) ». Une donnée déjà
+        chargée dans le projet (même fichier, même couche) n'est pas ajoutée une seconde fois."""
+        prj = QgsProject.instance()
+
+        def cle(source):
+            chemin, _, reste = source.partition("|")
+            m = re.search(r"layername=([^|]+)", reste)
+            return os.path.normcase(os.path.normpath(chemin)), (m.group(1).lower() if m else "")
+        deja = {cle(l.source()) for l in prj.mapLayers().values()}
+        racine_arbre = prj.layerTreeRoot()
+        groupe = racine_arbre.findGroup(GROUPE_DONNEES)
+        ajoutees, presentes, illisibles = [], [], []
+        for i in range(self.lst_sources.count()):
+            it = self.lst_sources.item(i)
+            if it.checkState() != Qt.Checked:
+                continue
+            s = it.data(Qt.UserRole)
+            cible = ex.fichier_cible(racine, s)
+            if not os.path.exists(cible):
+                continue
+            if cible.lower().endswith(".tif"):
+                lyr, k = QgsRasterLayer(cible, s["nom"], "gdal"), (os.path.normcase(os.path.normpath(cible)), "")
+            else:
+                lyr = QgsVectorLayer("%s|layername=%s" % (cible, s["nomenclature"]), s["nom"], "ogr")
+                if not lyr.isValid():
+                    lyr = QgsVectorLayer(cible, s["nom"], "ogr")
+                k = cle(lyr.source())
+            if k in deja or (os.path.normcase(os.path.normpath(cible)), "") in deja:
+                presentes.append(s["nom"])
+                continue
+            if not lyr.isValid():
+                illisibles.append(s["nom"])
+                continue
+            if groupe is None:
+                groupe = racine_arbre.insertGroup(0, GROUPE_DONNEES)
+            prj.addMapLayer(lyr, False)
+            groupe.addLayer(lyr)
+            deja.add(k)
+            ajoutees.append(s["nom"])
+        if ajoutees:
+            self.log("Affichées dans le projet en cours (groupe « %s », sans style) : %s" % (GROUPE_DONNEES, ", ".join(ajoutees)))
+        if presentes:
+            self.log("Déjà dans le projet : %s" % ", ".join(presentes))
+        if illisibles:
+            self.log("Non affichées (fichier illisible) : %s" % ", ".join(illisibles))
+        if not (ajoutees or presentes or illisibles):
+            self.log("Aucune donnée cochée n'est présente dans la mission : rien à afficher.")
 
     def _controler_exhaustivite(self, racine):
         """Compare le nombre d'entités téléchargées au nombre annoncé par le serveur (WFS Géoplateforme)."""

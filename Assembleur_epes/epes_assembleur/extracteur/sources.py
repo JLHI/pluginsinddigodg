@@ -275,7 +275,9 @@ DEFAULT_CONFIG = {
                         "base_url": "https://data.geopf.fr/wfs/ows",
                         "typename": "BDTOPO_V3:troncon_de_route",
                         "geom_field": "geometrie",
-                        "version": "auto"
+                        "version": "auto",
+                        # champs gardés au téléchargement (Listing › colonne « champs », plugin 0.6.8)
+                        "champs": ["cleabs", "nature", "importance", "cpx_numero", "vitesse_moyenne_vl"]
                     },
                     "target": {"folder": "4-DATA VECTEUR/Milieu_humain"}
                 },
@@ -301,7 +303,9 @@ DEFAULT_CONFIG = {
                         "base_url": "https://data.geopf.fr/wfs/ows",
                         "typename": "BDTOPO_V3:zone_de_vegetation",
                         "geom_field": "geometrie",
-                        "version": "auto"
+                        "version": "auto",
+                        # champs gardés au téléchargement (Listing › colonne « champs », plugin 0.6.8)
+                        "champs": ["cleabs", "nature"]
                     },
                     "target": {"folder": "4-DATA VECTEUR/Milieu_naturel"}
                 },

@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.8)
+# EPES – Création de projet de mission (prototype 0.6.9)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,14 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.9 – « À la donnée » (01/12/2026)
+
+Liste « Modèle » › **À la donnée (choisir les données)** : seules les données cochées dans l'onglet « Données » sont
+téléchargées dans le dossier de la mission, sur la ZIP + le périmètre saisi ; aucun projet n'est créé ni fermé, aucune
+carte ni style. L'onglet Cartes, le nom du projet, le client et « Créer le projet » sont désactivés ; le bouton devient
+« Télécharger les données ». Le périmètre saisi vaut pour toutes les données (le plafond de 1 km des données propres à
+l'EIE ne s'applique pas). Règles habituelles : une donnée présente n'est jamais écrasée ; champs gardés selon le Listing.
 
 ## 0.6.8 – champs gardés au téléchargement (01/12/2026)
 

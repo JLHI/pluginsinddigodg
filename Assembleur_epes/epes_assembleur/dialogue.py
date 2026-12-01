@@ -31,6 +31,9 @@ FILTRE_ZIP = ("Couches vectorielles (*.shp *.gpkg *.geojson *.json *.kml *.sqlit
               "Shapefile (*.shp);;GeoPackage (*.gpkg);;Tous les fichiers (*.*)")
 ZIP_PAR_DEFAUT = os.path.join("4-DATA VECTEUR", "Projet", "zip.shp")
 A_LA_CARTE = "__a_la_carte__"
+A_LA_DONNEE = "__a_la_donnee__"
+NOTE_CREATION = "Le projet ouvert sera fermé (non enregistré) ; un projet existant n'est jamais écrasé."
+NOTE_DONNEES = "Aucun projet n'est créé ni fermé : seules les données cochées sont téléchargées dans la mission."   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
 RX_CODE_MISSION = re.compile(r"^(\d{8})(?!\d)")    # N° de mission en tête du nom du dossier (8 chiffres)       # entrée « À la carte » de la liste des modèles
 
 
@@ -183,12 +186,15 @@ class DialogueGeneration(QDialog):
             b = QPushButton(txt)
             b.clicked.connect(lambda _=False, m=mode: self._cocher(m))
             h3.addWidget(b)
+            if mode == "modele":
+                self.bt_donnees_cartes = b
         h3.addStretch(1)
         v3.addLayout(h3)
         lay.addWidget(g3)
 
-        note = QLabel("Le projet ouvert sera fermé (non enregistré) ; un projet existant n'est jamais écrasé.")
+        note = QLabel(NOTE_CREATION)
         note.setStyleSheet("color: #555;")
+        self.lb_note = note
         lay.addWidget(self._une_ligne(note))
         lay = racine_lay          # barre de progression, journal et boutons communs aux deux onglets
 
@@ -663,14 +669,40 @@ class DialogueGeneration(QDialog):
         if autre and os.path.exists(os.path.join(autre, "couches.json")):
             self.cb_modele.addItem(self._libelle(autre, os.path.basename(autre)) + " (dossier externe)", autre)
         self.cb_modele.addItem("À la carte (choisir les cartes)", A_LA_CARTE)
+        self.cb_modele.addItem("À la donnée (choisir les données)", A_LA_DONNEE)
         self.cb_modele.blockSignals(False)
         self._charger_cartes()
         self._modele_change()
 
     def _modeles(self):
-        """Dossiers de composants proposés (liste des modèles, sans « À la carte »)."""
+        """Dossiers de composants proposés (liste des modèles, sans « À la carte » ni « À la donnée »)."""
         return [self.cb_modele.itemData(i) for i in range(self.cb_modele.count())
-                if self.cb_modele.itemData(i) != A_LA_CARTE]
+                if self.cb_modele.itemData(i) not in (A_LA_CARTE, A_LA_DONNEE)]
+
+    def _a_la_donnee(self):
+        return self.cb_modele.currentData() == A_LA_DONNEE
+
+    def _appliquer_mode(self):
+        """« À la donnée » : téléchargement des données cochées seulement (ni projet, ni carte, ni style) ;
+        sinon la fenêtre habituelle."""
+        seul = self._a_la_donnee()
+        libre = not getattr(self, "en_cours", False)
+        self.onglets_choix.setTabEnabled(0, not seul)
+        if seul:
+            self.onglets_choix.setCurrentIndex(1)
+        for w in (self.le_nom, self.le_client, self.fw_sortie):
+            w.setEnabled(libre and not seul)
+        self.bt_go.setEnabled(libre and not seul)
+        self.bt_go.setDefault(not seul)
+        self.bt_donnees_cartes.setEnabled(not seul)
+        self.lb_note.setText(NOTE_DONNEES if seul else NOTE_CREATION)
+        self.bt_relancer.setDefault(seul)
+        self.bt_relancer.setText("Télécharger les données" if seul else "Télécharger seulement")
+        self.bt_relancer.setToolTip(
+            "Télécharge les données cochées dans l'onglet « Données » sur la ZIP + le périmètre saisi, dans le dossier "
+            "de la mission, sans créer de projet. Les données présentes ne sont pas écrasées." if seul else
+            "Relancer les téléchargements manquants : télécharge seulement les données cochées encore absentes (ou en "
+            "échec), sans créer de projet. Les données présentes ne sont pas écrasées.")
 
     def _charger_cartes(self):
         """Onglet Cartes : un nœud par modèle, une case par carte. Sources supplémentaires de tous les modèles
@@ -855,7 +887,7 @@ class DialogueGeneration(QDialog):
 
     def _lire_modele(self, nom):
         try:
-            if self.cb_modele.currentData() in (None, A_LA_CARTE):
+            if self.cb_modele.currentData() in (None, A_LA_CARTE, A_LA_DONNEE):
                 raise ValueError("pas de modèle")
             with open(os.path.join(self.cb_modele.currentData(), nom), encoding="utf-8") as f:
                 return json.load(f)
@@ -874,9 +906,10 @@ class DialogueGeneration(QDialog):
                 it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
                 it.setCheckState(Qt.Unchecked)
                 self.lst_sources.addItem(it)
-        # cartes du modèle cochées d'office (« À la carte » : aucune) ; les données suivent les cartes
+        # cartes du modèle cochées d'office (« À la carte », « À la donnée » : aucune) ; les données suivent les cartes
         self._cocher_cartes("modele")
         self._proposer_sortie()
+        self._appliquer_mode()
 
     def _cocher(self, mode):
         for i in range(self.lst_sources.count()):
@@ -1004,6 +1037,14 @@ class DialogueGeneration(QDialog):
     def _proposer_sortie(self, *a):
         racine = self.fw_racine.filePath()
         a_la_carte = self.cb_modele.currentData() == A_LA_CARTE
+        if self._a_la_donnee():         # aucun projet créé
+            if self.fw_sortie.filePath() and self.fw_sortie.filePath() == getattr(self, "sortie_proposee", None):
+                self.fw_sortie.setFilePath("")
+            try:
+                self.fw_sortie.lineEdit().setPlaceholderText("aucun projet créé (« À la donnée »)")
+            except AttributeError:
+                pass
+            return
         try:
             self.fw_sortie.lineEdit().setPlaceholderText("nom du projet à saisir (…/8-PROJETS QGIS/…qgz)"
                                                          if a_la_carte else "")
@@ -1042,6 +1083,7 @@ class DialogueGeneration(QDialog):
             self.setCursor(Qt.BusyCursor)
         else:
             self.unsetCursor()
+            self._appliquer_mode()
 
     def _annuler(self):
         tm = getattr(self, "tache_mnt", None)
@@ -1182,7 +1224,9 @@ class DialogueGeneration(QDialog):
             self._extraction_finie(True)
             return True
         # périmètre par donnée : celui saisi, plafonné pour les données propres à un modèle plafonné (EIE : 1 km)
-        plafonds = ex.plafonds_tampon(ms.dossier_modeles())
+        # « À la donnée » : pas de carte à servir, le périmètre saisi vaut pour toutes les données (pas de plafond EIE)
+        sans_plafond, self.sans_plafond = getattr(self, "sans_plafond", False), False
+        plafonds = {} if sans_plafond else ex.plafonds_tampon(ms.dossier_modeles())
         km_de = {s["nomenclature"]: min(km, plafonds.get(s["nomenclature"], km)) for s in selection}
         zone = getattr(self, "zone_libelle", None) or "la ZIP + %s km" % km
         self.zone_libelle = None
@@ -1285,6 +1329,9 @@ class DialogueGeneration(QDialog):
         return True
 
     def telecharger_seulement(self):
+        if self._a_la_donnee() and not any(self.lst_sources.item(i).checkState() == Qt.Checked
+                                           for i in range(self.lst_sources.count())):
+            return self._erreur("« À la donnée » : cochez au moins une donnée dans l'onglet « Données ».")
         entree = self._verifier_entree()
         if not entree:
             return False
@@ -1299,9 +1346,13 @@ class DialogueGeneration(QDialog):
         if not self._preparer_remplacement(racine):
             return False
         self.contexte = {"racine": racine}
-        return self._lancer_extraction(zip_src, km, racine, selection, "Relance")
+        self.sans_plafond = self._a_la_donnee()
+        return self._lancer_extraction(zip_src, km, racine, selection,
+                                       "À la donnée" if self.sans_plafond else "Relance")
 
     def generer(self):
+        if self._a_la_donnee():          # « À la donnée » : pas de projet, téléchargement seul
+            return self.telecharger_seulement()
         entree = self._verifier_entree()
         if not entree:
             return False

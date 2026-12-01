@@ -7,14 +7,14 @@ import time
 
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
-    QSizePolicy,
+    QSizePolicy, QButtonGroup, QRadioButton,
     QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QGroupBox,
     QHBoxLayout, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox, QPlainTextEdit,
     QProgressBar, QPushButton, QScrollArea, QSplitter, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import (
-    QgsApplication, QgsCoordinateReferenceSystem, QgsExpressionContextUtils, QgsProject, QgsProviderRegistry,
-    QgsRasterLayer, QgsVectorLayer, QgsWkbTypes,
+    QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils, QgsProject,
+    QgsProviderRegistry, QgsRasterLayer, QgsRectangle, QgsVectorLayer, QgsWkbTypes,
 )
 from qgis.gui import QgsFileWidget
 
@@ -37,6 +37,8 @@ NOTE_DONNEES = ("Aucun projet n'est créé ni fermé : les données cochées son
                 "projet en cours.")
 NOTE_CARTE = "Les cartes cochées sont ajoutées au projet en cours : rien n'est retiré ni enregistré automatiquement."
 GROUPE_DONNEES = "Données téléchargées (EPES)"   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
+VUE_LARGE_KM = 100.0     # 0.6.11 : au-delà (largeur ou hauteur de la vue + marge), confirmation demandée
+L93 = QgsCoordinateReferenceSystem("EPSG:2154")
 RX_CODE_MISSION = re.compile(r"^(\d{8})(?!\d)")    # N° de mission en tête du nom du dossier (8 chiffres)       # entrée « À la carte » de la liste des modèles
 
 
@@ -59,6 +61,7 @@ class DialogueGeneration(QDialog):
         self._construire()
         self._charger_modeles()
         self._zip_change()
+        self._entree_change()
         for m in ex.identifiants_manquants():
             self.log("Info extracteur : " + m)
         self.onglets.setCurrentIndex(onglet)
@@ -92,11 +95,41 @@ class DialogueGeneration(QDialog):
         self.fw_zip.setDefaultRoot(self.reglages.value(CLE_REGLAGES + "dossier_zip", ""))
         self.fw_zip.setToolTip("Fichier de la ZIP, en général <mission>/4-DATA VECTEUR/Projet/zip.shp")
         self.fw_zip.fileChanged.connect(self._zip_change)
-        f1.addRow("ZIP (fichier polygone) :", self.fw_zip)
+        # 0.6.11 : entrée = ZIP (fichier polygone) ou emprise de la vue actuelle de la carte QGIS
+        self.rb_zip = QRadioButton("Fichier ZIP")
+        self.rb_vue = QRadioButton("Vue de la carte QGIS")
+        self.rb_zip.setChecked(True)
+        self.rb_vue.setToolTip(
+            "Télécharger sur le rectangle affiché dans la carte QGIS (au moment du clic), + la marge saisie.\n"
+            "Pour « À la donnée » et « Télécharger seulement » : la création de projet et l'ajout de cartes\n"
+            "demandent la ZIP (affichée sur les cartes, elle sert aussi aux emprises et aux calculs).")
+        self.grp_entree = QButtonGroup(self)
+        self.grp_entree.addButton(self.rb_zip)
+        self.grp_entree.addButton(self.rb_vue)
+        he = QHBoxLayout()
+        he.addWidget(self.rb_zip)
+        he.addWidget(self.rb_vue)
+        he.addStretch(1)
+        f1.addRow("Emprise :", he)
+        self.lb_zip = QLabel("ZIP (fichier polygone) :")
+        f1.addRow(self.lb_zip, self.fw_zip)
+        self.lb_vue = QLabel()
+        self._une_ligne(self.lb_vue)
+        self.lb_vue_titre = QLabel("Vue actuelle :")
+        f1.addRow(self.lb_vue_titre, self.lb_vue)
         self.le_distance = QLineEdit(self.reglages.value(CLE_REGLAGES + "distance", ""))
         self.le_distance.setPlaceholderText("saisie libre, en km (ex. 20)")
-        f1.addRow("Périmètre autour de la ZIP (km) :", self.le_distance)
+        self.lb_distance = QLabel("Périmètre autour de la ZIP (km) :")
+        f1.addRow(self.lb_distance, self.le_distance)
         lay.addWidget(g1)
+        self.canevas = self.iface.mapCanvas() if self.iface is not None else None
+        if self.canevas is None:
+            self.rb_vue.setEnabled(False)
+            self.rb_vue.setToolTip("Indisponible : pas de carte QGIS accessible.")
+        else:
+            self.canevas.extentsChanged.connect(self._afficher_vue)
+            self.canevas.destinationCrsChanged.connect(self._afficher_vue)
+        self.rb_vue.toggled.connect(self._entree_change)
 
         g2 = QGroupBox("Mission")
         f2 = QFormLayout(g2)
@@ -697,16 +730,22 @@ class DialogueGeneration(QDialog):
         for w in (self.le_nom, self.le_client):
             w.setEnabled(libre and not seul)
         self.fw_sortie.setEnabled(libre and not seul and not carte)
+        vue = self._entree_vue()
+        self.fw_zip.setEnabled(libre and not vue)
+        self.rb_zip.setEnabled(libre)
+        self.rb_vue.setEnabled(libre and self.canevas is not None)
         self.bt_go.setText("Ajouter au projet en cours" if carte else "Créer le projet")
-        self.bt_go.setEnabled(libre and not seul)
+        self.bt_go.setEnabled(libre and not seul and not vue)
+        self.bt_go.setToolTip("La création de projet et l'ajout de cartes demandent la ZIP : choisissez « Fichier ZIP » "
+                              "dans « Entrée »." if vue and not seul else "")
         self.bt_go.setDefault(not seul)
         self.bt_donnees_cartes.setEnabled(not seul)
         self.lb_note.setText(NOTE_DONNEES if seul else NOTE_CARTE if carte else NOTE_CREATION)
         self.bt_relancer.setDefault(seul)
         self.bt_relancer.setText("Télécharger les données" if seul else "Télécharger seulement")
         self.bt_relancer.setToolTip(
-            "Télécharge les données cochées dans l'onglet « Données » sur la ZIP + le périmètre saisi, dans le dossier "
-            "de la mission, sans créer de projet. Les données présentes ne sont pas écrasées." if seul else
+            "Télécharge les données cochées dans l'onglet « Données » sur la ZIP (ou la vue de la carte) + le "
+            "périmètre saisi, dans le dossier de la mission, sans créer de projet. Les données présentes ne sont pas écrasées." if seul else
             "Relancer les téléchargements manquants : télécharge seulement les données cochées encore absentes (ou en "
             "échec), sans créer de projet. Les données présentes ne sont pas écrasées.")
 
@@ -960,9 +999,78 @@ class DialogueGeneration(QDialog):
                 elif decochee:
                     it.setCheckState(Qt.Unchecked)
 
+    # ------------------------------------------------------- entrée : ZIP ou vue de la carte (0.6.11)
+    def _entree_vue(self):
+        return hasattr(self, "rb_vue") and self.rb_vue.isChecked()
+
+    def _vue_l93(self):
+        """Rectangle de la vue actuelle de la carte QGIS, en Lambert 93 (ou None)."""
+        if self.canevas is None:
+            return None
+        rect = QgsRectangle(self.canevas.extent())
+        crs = self.canevas.mapSettings().destinationCrs()
+        if rect.isEmpty() or not rect.isFinite():
+            return None
+        if crs.isValid() and crs != L93:
+            try:
+                tr = QgsCoordinateTransform(crs, L93, QgsProject.instance())
+                rect = tr.transformBoundingBox(rect)
+            except Exception:
+                return None
+        return rect if rect.isFinite() and not rect.isEmpty() else None
+
+    def _afficher_vue(self, *a):
+        if not self._entree_vue():
+            return
+        r = self._vue_l93()
+        self.lb_vue.setText(("%.1f × %.1f km (Lambert 93), lue au lancement" % (r.width() / 1000.0, r.height() / 1000.0)
+                             ).replace(".", ",") if r is not None else "vue de la carte illisible")
+        self.lb_vue.setToolTip("" if r is None else "Lambert 93 : X %.0f – %.0f, Y %.0f – %.0f" % (
+            r.xMinimum(), r.xMaximum(), r.yMinimum(), r.yMaximum()))
+
+    def _entree_change(self, *a):
+        vue = self._entree_vue()
+        for w in (self.lb_zip, self.fw_zip):
+            w.setVisible(not vue)
+        for w in (self.lb_vue_titre, self.lb_vue):
+            w.setVisible(vue)
+        self.lb_distance.setText("Marge autour de la vue (km) :" if vue else "Périmètre autour de la ZIP (km) :")
+        self.le_distance.setPlaceholderText(("vide = %s km (minimum)" % ex.DISTANCE_MIN_KM).replace(".", ",") if vue
+                                            else "saisie libre, en km (ex. 20)")
+        self._afficher_vue()
+        if hasattr(self, "bt_go"):
+            self._appliquer_mode()
+
+    def _entree_vue_couche(self, km):
+        """Polygone temporaire (L93) = vue actuelle de la carte : entrée de l'extracteur à la place de la ZIP."""
+        from .emprise_aepe import polygone_temporaire
+        r = self._vue_l93()
+        if r is None:
+            return None, "La vue de la carte QGIS est illisible : zoomez sur la zone voulue puis relancez."
+        larg, haut = r.width() / 1000.0 + 2 * km, r.height() / 1000.0 + 2 * km
+        if max(larg, haut) > VUE_LARGE_KM and QMessageBox.question(
+                self, "EPES", ("La zone à télécharger fait environ %.0f × %.0f km (vue + marge) : le téléchargement "
+                               "peut être long et volumineux.\n\nContinuer ?") % (larg, haut)) != QMessageBox.Yes:
+            return None, ""
+        try:
+            chemin = polygone_temporaire(r)
+        except Exception as e:
+            return None, "Emprise de la vue non écrite : %s" % e
+        couche = QgsVectorLayer(chemin + "|layername=emprise_aepe", "emprise_vue", "ogr")
+        if not couche.isValid():
+            return None, "Emprise de la vue illisible : %s" % chemin
+        # écrit dans le journal après son effacement (telecharger_seulement)
+        self.msg_emprise = ("Emprise : vue de la carte QGIS, %s × %s km + marge %s km (Lambert 93 : X %.0f – %.0f, "
+                            "Y %.0f – %.0f)." % (("%.1f" % (r.width() / 1000.0)).replace(".", ","),
+                                                 ("%.1f" % (r.height() / 1000.0)).replace(".", ","),
+                                                 ("%g" % km).replace(".", ","),
+                                                 r.xMinimum(), r.xMaximum(), r.yMinimum(), r.yMaximum()))
+        return couche, None
+
     # ------------------------------------------------------- propositions
     def _poser_zip(self, couche):
         """Reporte une couche ZIP déjà chargée (projet ouvert) sans redemander la sous-couche."""
+        self.rb_zip.setChecked(True)        # 0.6.11 : la mise à jour du projet ouvert part toujours de sa ZIP
         self.fw_zip.blockSignals(True)
         self.fw_zip.setFilePath(couche.source().split("|")[0])
         self.fw_zip.blockSignals(False)
@@ -1081,7 +1189,7 @@ class DialogueGeneration(QDialog):
 
     def _occupe(self, oui, telechargement=False):
         self.en_cours = oui
-        for w in (self.bt_go, self.bt_relancer, self.fw_zip, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
+        for w in (self.bt_go, self.bt_relancer, self.fw_zip, self.rb_zip, self.rb_vue, self.le_distance, self.cb_modele, self.fw_racine, self.fw_sortie,
                   self.lst_sources, self.arbre_cartes):
             w.setEnabled(not oui)
         self.bt_annuler.setEnabled(oui and telechargement)
@@ -1122,6 +1230,14 @@ class DialogueGeneration(QDialog):
         zip_l = self.zip_couche
         km = lire_distance(self.le_distance.text())
         racine = self.fw_racine.filePath()
+        if self._entree_vue():          # 0.6.11 : vue de la carte + marge (minimum de l'extracteur)
+            if not racine or not os.path.isdir(racine):
+                return self._erreur("Indiquez le dossier de la mission.")
+            km = max(km or 0.0, ex.DISTANCE_MIN_KM)
+            zip_l, msg = self._entree_vue_couche(km)
+            if zip_l is None:
+                return self._erreur(msg) if msg else False
+            return zip_l, km, racine
         if zip_l is None:
             chemin = self.fw_zip.filePath().strip()
             zip_l, msg = self._charger_zip(chemin)
@@ -1347,6 +1463,8 @@ class DialogueGeneration(QDialog):
         zip_l, km, racine = entree
         self.mode = "donnee" if self._a_la_donnee() else "telechargement"
         self.journal.clear()
+        if self._entree_vue():
+            self.log(getattr(self, "msg_emprise", ""))
         zip_src, self.zip_prov = zip_l.source(), zip_l.providerType()
         selection = self._selection(racine)
         if not selection:
@@ -1364,6 +1482,11 @@ class DialogueGeneration(QDialog):
     def generer(self):
         if self._a_la_donnee():          # « À la donnée » : pas de projet, téléchargement seul
             return self.telecharger_seulement()
+        if self._entree_vue():           # 0.6.11 : la ZIP reste nécessaire pour créer un projet ou ajouter des cartes
+            return self._erreur("La création de projet et l'ajout de cartes demandent la ZIP (affichée sur les cartes, "
+                                "elle sert aussi aux emprises et aux calculs) : choisissez « Fichier ZIP » dans « Entrée ».\n\n"
+                                "L'emprise de la carte QGIS sert aux téléchargements seuls (« À la donnée » ou "
+                                "« Télécharger seulement »).")
         entree = self._verifier_entree()
         if not entree:
             return False

@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.7)
+# EPES – Création de projet de mission (prototype 0.6.8)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,17 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.8 – champs gardés au téléchargement (01/12/2026)
+
+Listing données › onglet « Plugin transcription » › colonne `champs` : champs à garder, séparés par « | » (vide =
+tous). La géométrie et l'identifiant interne (fid) sont toujours gardés. WFS de la Géoplateforme et de Géorisques :
+seuls ces champs sont écrits ; autres sources : la couche est réduite dès la fin du téléchargement. Une donnée déjà
+présente dans la mission n'est jamais modifiée (la réduction ne vaut que pour les nouveaux téléchargements).
+Réglé au 01/12/2026 : `bdtopo_route` = cleabs | nature | importance | cpx_numero | vitesse_moyenne_vl (étiquettes,
+symbologie, réseau routier ; 45 → 6,7 Mo sur la zone du modèle), `bdtopo_vegetation` = cleabs | nature (`nature` :
+symbologie de la carte EIE « Végétation »). À la publication, la chaîne bloque si un champ utilisé par un modèle
+(symbologie, règles, étiquettes, expressions, jointures, calculs) n'est pas dans la liste.
 
 ## 0.6.7 – libellé des modèles (01/12/2026)
 

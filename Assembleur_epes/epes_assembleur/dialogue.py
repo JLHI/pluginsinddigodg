@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+import unicodedata
 
 from qgis.PyQt.QtCore import QSettings, Qt
 from qgis.PyQt.QtWidgets import (
@@ -840,11 +841,12 @@ class DialogueGeneration(QDialog):
         self._resumer_donnees()
 
     def _trier_donnees(self):
-        """Onglet Données : les données cochées (celles des cartes) en tête de liste, dans l'ordre habituel."""
+        """Onglet Données : les données cochées (celles des cartes) en tête de liste, puis tri par source."""
         lst = self.lst_sources
         lst.blockSignals(True)
         items = [lst.takeItem(0) for _ in range(lst.count())]
-        items.sort(key=lambda it: 0 if it.checkState() == Qt.Checked else 1)    # tri stable
+        # 0.6.14 : cochées en tête, puis par source et par nom (ordre alphabétique sans tenir compte des accents)
+        items.sort(key=lambda it: (0 if it.checkState() == Qt.Checked else 1, self._cle_tri(it.text())))
         for it in items:
             lst.addItem(it)
         lst.scrollToTop()
@@ -952,6 +954,14 @@ class DialogueGeneration(QDialog):
             return {} if nom.endswith(("projet.json", "derivations.json", "extraction.json")) else []
 
     @staticmethod
+    def _cle_tri(texte):
+        """Clé de tri « Source – Nom » : minuscules, sans accents, sans la mention entre parenthèses ajoutée."""
+        t = texte.split("   (")[0]
+        t = "".join(c for c in unicodedata.normalize("NFKD", t) if not unicodedata.combining(c)).lower()
+        source, _, nom = t.partition(" – ")
+        return (source, nom)
+
+    @staticmethod
     def _libelle_donnee(s):
         """Onglet Données (0.6.13) : « Source – Nom de la donnée » (ex. « IGN – Routes »), sans le thème.
         0.6.14 : la source déjà écrite dans le nom n'est pas répétée (« RTE - Lignes aériennes » → « RTE – Lignes
@@ -969,7 +979,7 @@ class DialogueGeneration(QDialog):
         actuelles = [cle(self.lst_sources.item(i).data(Qt.UserRole)) for i in range(self.lst_sources.count())]
         if sorted(actuelles, key=str) != sorted((cle(s) for s in self.sources), key=str):  # sources changées
             self.lst_sources.clear()
-            for s in self.sources:
+            for s in sorted(self.sources, key=lambda s: self._cle_tri(self._libelle_donnee(s))):   # par source (0.6.14)
                 it = QListWidgetItem(self._libelle_donnee(s))
                 it.setData(Qt.UserRole, s)
                 it.setFlags(it.flags() | Qt.ItemIsUserCheckable)

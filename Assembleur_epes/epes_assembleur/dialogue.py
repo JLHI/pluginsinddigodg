@@ -37,6 +37,7 @@ NOTE_DONNEES = ("Aucun projet n'est créé ni fermé : les données cochées son
                 "projet en cours.")
 NOTE_CARTE = "Les cartes cochées sont ajoutées au projet en cours : rien n'est retiré ni enregistré automatiquement."
 GROUPE_DONNEES = "Données téléchargées (EPES)"   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
+ORDRE_STYLES = ("eie_eolien_ei", "eie_pv_ei", "paysage_eolien_ei", "paysage_pv_ei")   # 0.6.13 : style d'une donnée
 VUE_LARGE_KM = 100.0     # 0.6.11 : au-delà (largeur ou hauteur de la vue + marge), confirmation demandée
 L93 = QgsCoordinateReferenceSystem("EPSG:2154")
 RX_CODE_MISSION = re.compile(r"^(\d{8})(?!\d)")    # N° de mission en tête du nom du dossier (8 chiffres)       # entrée « À la carte » de la liste des modèles
@@ -1072,6 +1073,53 @@ class DialogueGeneration(QDialog):
                                                  r.xMinimum(), r.xMaximum(), r.yMinimum(), r.yMaximum()))
         return couche, None
 
+    def _index_styles(self):
+        """{nom de fichier en minuscules: [(dossier du modèle, couche de couches.json)]} dans l'ordre ORDRE_STYLES."""
+        modeles = sorted(self._modeles(), key=lambda d: (ORDRE_STYLES.index(os.path.basename(d))
+                                                         if os.path.basename(d) in ORDRE_STYLES else 99, d))
+        index = {}
+        for d in modeles:
+            try:
+                with open(os.path.join(d, "couches.json"), encoding="utf-8") as f:
+                    couches = json.load(f)
+            except Exception:
+                continue
+            for c in couches:
+                src = str(c.get("source_racine") or "")
+                if not src or not c.get("style") or c.get("origine", "").startswith(("entrée", "gabarit", "flux")):
+                    continue
+                fichier = os.path.basename(src.split("|")[0].replace("\\", "/")).lower()
+                index.setdefault(fichier, []).append((d, c))
+        return index
+
+    def _style_du_modele(self, lyr, s, cible, index):
+        """Style de la donnée dans les modèles (0.6.13) : couche nommée comme la donnée en priorité, puis la première
+        dans l'ordre EIE éolien, EIE PV, Paysage éolien, Paysage PV. Renvoie le libellé du modèle ou None."""
+        candidats = index.get(os.path.basename(cible).lower(), [])
+        if not candidats:
+            return None
+        n = s["nomenclature"].lower()
+        candidats = sorted(candidats, key=lambda dc: 0 if n in (dc[1].get("cle", "").lower(),
+                                                              dc[1].get("nom", "").lower()) else 1)
+        from qgis.PyQt.QtXml import QDomDocument
+        from .assembleur import RX_JETON
+        ids = {l.customProperty("epes_cle"): l.id() for l in QgsProject.instance().mapLayers().values()
+               if l.customProperty("epes_cle")}
+        for d, c in candidats:
+            try:
+                with open(os.path.join(d, c["style"]), encoding="utf-8") as f:
+                    texte = RX_JETON.sub(lambda m: ids.get(m.group(1), "absente_" + m.group(1)), f.read())
+            except Exception:
+                continue
+            doc = QDomDocument()
+            ok = doc.setContent(texte)
+            if not (ok[0] if isinstance(ok, tuple) else ok):
+                continue
+            res = lyr.importNamedStyle(doc)
+            if (res[0] if isinstance(res, tuple) else res):
+                return "%s (%s)" % (cm.libelle_affiche(d), c.get("nom"))
+        return None
+
     # ------------------------------------------------------- propositions
     def _poser_zip(self, couche):
         """Reporte une couche ZIP déjà chargée (projet ouvert) sans redemander la sous-couche."""
@@ -1624,9 +1672,10 @@ class DialogueGeneration(QDialog):
                 self._rafraichir_maj()
 
     def _afficher_donnees(self, racine):
-        """« À la donnée » (0.6.10) : charge dans le projet en cours, sans style, les données cochées présentes dans
-        la mission (téléchargées ou déjà là), dans le groupe « Données téléchargées (EPES) ». Une donnée déjà
-        chargée dans le projet (même fichier, même couche) n'est pas ajoutée une seconde fois."""
+        """« À la donnée › Ajouter au projet en cours » : charge dans le projet en cours les données cochées présentes
+        dans la mission (téléchargées ou déjà là), dans le groupe « Données téléchargées (EPES) », avec le style du
+        modèle qui les utilise (0.6.13 ; sans style avant). Une donnée déjà chargée dans le projet (même fichier, même
+        couche) n'est pas ajoutée une seconde fois."""
         prj = QgsProject.instance()
 
         def cle(source):
@@ -1636,7 +1685,8 @@ class DialogueGeneration(QDialog):
         deja = {cle(l.source()) for l in prj.mapLayers().values()}
         racine_arbre = prj.layerTreeRoot()
         groupe = racine_arbre.findGroup(GROUPE_DONNEES)
-        ajoutees, presentes, illisibles = [], [], []
+        ajoutees, presentes, illisibles, sans_style = [], [], [], []
+        index = self._index_styles()
         for i in range(self.lst_sources.count()):
             it = self.lst_sources.item(i)
             if it.checkState() != Qt.Checked:
@@ -1660,12 +1710,19 @@ class DialogueGeneration(QDialog):
                 continue
             if groupe is None:
                 groupe = racine_arbre.insertGroup(0, GROUPE_DONNEES)
+            style = self._style_du_modele(lyr, s, cible, index)
+            if style:
+                self.log("   %s : style %s" % (s["nom"], style))
+            else:
+                sans_style.append(s["nom"])
             prj.addMapLayer(lyr, False)
             groupe.addLayer(lyr)
             deja.add(k)
             ajoutees.append(s["nom"])
         if ajoutees:
-            self.log("Affichées dans le projet en cours (groupe « %s », sans style) : %s" % (GROUPE_DONNEES, ", ".join(ajoutees)))
+            self.log("Affichées dans le projet en cours (groupe « %s ») : %s" % (GROUPE_DONNEES, ", ".join(ajoutees)))
+        if sans_style:
+            self.log("Sans style EPES (donnée absente des modèles) : %s" % ", ".join(sans_style))
         if presentes:
             self.log("Déjà dans le projet : %s" % ", ".join(presentes))
         if illisibles:

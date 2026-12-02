@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.11)
+# EPES – Création de projet de mission (prototype 0.6.12)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,21 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.12 – Téléchargements WFS plus rapides et tracés (02/12/2026)
+
+Constat : le 01/12 (mission test, 20 km), la végétation a pris plus de 7 min et les zones « avis du gestionnaire »
+3 min pour 8 entités, alors que depuis le même poste (navigateur) les mêmes pages arrivent en 2 s environ : le serveur
+n'est pas le facteur limitant. Hypothèse : requêtes restées sans réponse jusqu'au délai de 180 s, puis relancées.
+
+- **Champs demandés au serveur** : seuls les champs de la colonne « champs » du Listing (et la géométrie) sont demandés
+  (PROPERTYNAME). Routes : page de 5 000 en 0,5 à 0,7 s au lieu de 1,7 s, volume divisé par 6.
+- **Délai d'inactivité** d'une requête : 45 s au lieu de 180 s, puis nouvel essai (3 essais, puis page coupée en deux).
+  Première page (le serveur compte toutes les entités) et documents d'urbanisme : 120 s.
+- **Sources en même temps** : 3 sources WFS téléchargées en parallèle, 8 requêtes au plus en même temps au total
+  (au lieu d'une source après l'autre).
+- **Trace** : durée de chaque source dans le journal (requêtes, volume, durée médiane et maximale, nouveaux essais) ;
+  détail de chaque requête dans `4-DATA VECTEUR/EpesTelechargementsDetail.log` ; durée totale du téléchargement.
 
 ## 0.6.11 – Entrée : ZIP ou vue de la carte QGIS (01/12/2026)
 

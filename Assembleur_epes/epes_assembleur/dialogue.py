@@ -1405,8 +1405,10 @@ class DialogueGeneration(QDialog):
             self.extraction.lancer()
 
         if wfs:
-            self.log("WFS (%s) : téléchargement par pages ou par emprises, %d requêtes en parallèle, en même temps "
-                     "que les autres sources" % (", ".join(s["nom"] for s in wfs), wp.PARALLELE))
+            self.log("WFS (%s) : téléchargement par pages ou par emprises, %d sources à la fois, %d requêtes au plus en "
+                     "même temps, en parallèle des autres sources ; détail par requête dans 4-DATA VECTEUR/"
+                     "EpesTelechargementsDetail.log" % (", ".join(s["nom"] for s in wfs), wp.SOURCES_PARALLELE,
+                                                        wp.MAX_REQUETES))
             travaux = [{"nom": s["nom"], "conn": ex.source_config(s)["conn"], "cible": ex.fichier_cible(racine, s),
                         "couche": s["nomenclature"], "km": km_de[s["nomenclature"]],
                         "bbox": self.bbox_par_km[km_de[s["nomenclature"]]]} for s in wfs]
@@ -1559,7 +1561,9 @@ class DialogueGeneration(QDialog):
                 self.log("   %s : champ(s) demandé(s) absent(s) de la donnée : %s" % (s["nom"], ", ".join(absents)))
 
     def _extraction_finie(self, ok):
-        self.log("Téléchargement %s." % ("terminé" if ok else "interrompu ou en échec (voir messages ci-dessus)"))
+        debut = getattr(self, "debut_telechargement", None)
+        self.log("Téléchargement %s%s." % ("terminé" if ok else "interrompu ou en échec (voir messages ci-dessus)",
+                                           " en %s" % wp.duree(time.time() - debut) if debut else ""))
         self.extraction = None
         self.bt_annuler.setEnabled(False)
         if hasattr(self, "delai_reseau"):

@@ -27,6 +27,16 @@ dédoublonnées par gml:id (bords communs des emprises) ; même contrôle final 
 
 Requêtes par QgsBlockingNetworkRequest (proxy, certificats et exceptions SSL de QGIS, comme l'extracteur), sans
 cache réseau (un nouvel essai doit réinterroger le serveur), dans des fils Qt. Code de l'extracteur inchangé.
+
+Plugin 0.6.12 (mesures du 02/12/2026 depuis le poste, navigateur : page de 5 000 tronçons en 1,7 s avec tous les
+champs, 0,5 à 0,7 s avec les 5 champs gardés ; végétation entière (11 pages) en une dizaine de secondes, alors que le
+plugin avait mis plus de 7 min le 01/12 ; 8 entités « avis du gestionnaire » en 3 min ≈ un délai de 180 s dépassé) :
+  - seuls les champs gardés (Listing › colonne « champs ») sont demandés au serveur (PROPERTYNAME) ;
+  - délai d'inactivité d'une requête ramené à 45 s (120 s pour les documents d'urbanisme), puis nouvel essai ;
+  - plusieurs sources téléchargées en même temps (SOURCES_PARALLELE), au plus MAX_REQUETES requêtes simultanées
+    vers les services, toutes sources confondues ;
+  - trace de chaque requête (durée, volume, essai) dans 4-DATA VECTEUR/EpesTelechargementsDetail.log, résumé par
+    source dans le journal (pages, durée médiane et maximale, nouveaux essais).
 """
 import datetime
 import json
@@ -36,6 +46,7 @@ import tempfile
 import time
 import urllib.parse
 import queue
+import threading
 
 from qgis.core import QgsExpressionContextUtils, QgsTask
 from qgis.PyQt.QtCore import QThread
@@ -43,13 +54,19 @@ from qgis.PyQt.QtCore import QThread
 from qgis.PyQt.QtCore import QUrl
 from qgis.PyQt.QtNetwork import QNetworkRequest
 
-PARALLELE = 4                 # pages demandées en même temps (un seul service : rester raisonnable)
+PARALLELE = 4                 # pages d'une même source demandées en même temps
+SOURCES_PARALLELE = 3         # sources téléchargées en même temps (0.6.12)
+MAX_REQUETES = 8              # requêtes simultanées au plus, toutes sources confondues (0.6.12)
+_REQUETES = threading.BoundedSemaphore(MAX_REQUETES)
+_TRACE = threading.local()    # trace de la requête en cours (fil courant) : durée, octets
 TAILLE_PAGE = 5000            # maximum servi par la Géoplateforme
 TAILLE_PAGE_PAR_PREFIXE = {"wfs_du:": 1000}   # géométries lourdes : page de 5 000 > délai du serveur
 TAILLE_MIN = 250              # en dessous, une page en échec n'est plus coupée
 ESSAIS = 3
 PAUSES = (5, 15)              # secondes entre deux essais d'une même page
-DELAI_PAGE_MS = 180000
+DELAI_PAGE_MS = 45000         # inactivité (aucun octet reçu) avant abandon d'une requête ; 180 s jusqu'à la 0.6.11
+DELAI_PAGE_PAR_PREFIXE = {"wfs_du:": 120000}   # urbanisme : le serveur calcule longtemps avant de répondre
+DELAI_PREMIERE_PAGE_MS = 120000                # première page : comptage complet côté serveur
 
 GEOM = {"Point": "wkbPoint", "MultiPoint": "wkbMultiPoint", "LineString": "wkbLineString",
         "MultiLineString": "wkbMultiLineString", "Polygon": "wkbPolygon", "MultiPolygon": "wkbMultiPolygon",
@@ -178,7 +195,25 @@ def gml_vers_features(data):
 
 
 def http_get_bytes(url, timeout_ms=60000):
-    """GET sans cache (réponse toujours redemandée au serveur) ; IOError si statut HTTP >= 400 ou échec réseau."""
+    """GET sans cache (réponse toujours redemandée au serveur) ; IOError si statut HTTP >= 400 ou échec réseau.
+    Au plus MAX_REQUETES en même temps ; durée et volume de la dernière requête du fil dans _TRACE (0.6.12)."""
+    with _REQUETES:
+        debut = time.time()
+        _TRACE.duree, _TRACE.octets = None, None
+        try:
+            data = _http_get_bytes(url, timeout_ms)
+        finally:
+            _TRACE.duree = time.time() - debut
+        _TRACE.octets = len(data)
+        return data
+
+
+def derniere_requete():
+    """(durée en s, octets) de la dernière requête du fil courant."""
+    return getattr(_TRACE, "duree", None), getattr(_TRACE, "octets", None)
+
+
+def _http_get_bytes(url, timeout_ms):
     from qgis.core import QgsBlockingNetworkRequest
     req = QNetworkRequest(QUrl(url))
     req.setRawHeader(b"User-Agent", b"QGIS EPES (plugin epes_assembleur)")
@@ -196,7 +231,10 @@ def http_get_bytes(url, timeout_ms=60000):
         raise IOError("HTTP %d" % int(statut))
     if err != QgsBlockingNetworkRequest.NoError:
         raise IOError(b.errorMessage() or "erreur réseau")
-    return bytes(rep.content())
+    data = bytes(rep.content())
+    if not data:        # requête interrompue (délai d'inactivité) sans code d'erreur : 0.6.12
+        raise IOError("réponse vide (délai de %d s sans réponse dépassé ?)" % (int(timeout_ms) // 1000))
+    return data
 
 
 class _Ouvrier(QThread):
@@ -235,6 +273,13 @@ def en_parallele(fonction, elements, n=PARALLELE):
     return [resultats[i][1] for i in range(len(elements))]
 
 
+def delai_page(conn):
+    for p, n in DELAI_PAGE_PAR_PREFIXE.items():
+        if conn["typename"].startswith(p):
+            return n
+    return DELAI_PAGE_MS
+
+
 def taille_page(typename):
     for p, n in TAILLE_PAGE_PAR_PREFIXE.items():
         if typename.startswith(p):
@@ -252,6 +297,8 @@ def url_page(conn, bbox, start, count, tri=None):
          "BBOX": "%.3f,%.3f,%.3f,%.3f,EPSG:2154" % (bbox.xMinimum(), bbox.yMinimum(),
                                                                     bbox.xMaximum(), bbox.yMaximum()),
          "COUNT": str(count), "STARTINDEX": str(start)}
+    if conn.get("_propertyname"):       # 0.6.12 : seuls les champs gardés (et la géométrie) sont demandés
+        q["PROPERTYNAME"] = conn["_propertyname"]
     if tri:
         q["SORTBY"] = tri
     return url_base(conn) + "?" + urllib.parse.urlencode(q, safe=":,")
@@ -283,20 +330,38 @@ class TelechargementWfs(QgsTask):
         super().__init__("EPES – WFS par pages ou par emprises", QgsTask.CanCancel)
         self.travaux, self.relais, self.racine = travaux, relais, racine
         self.resultats = []
+        self.verrou = threading.Lock()
+        self.trace, self.stats = [], {}
 
     def _msg(self, m):
         self.relais.message.emit(m)
 
+    def _tracer(self, nom, quoi, essai, ok, detail=""):
+        """Une ligne par requête (0.6.12) : heure, source, page, essai, durée, volume, résultat."""
+        d, o = derniere_requete()
+        ligne = "%s\t%s\t%s\tessai %d\t%s\t%s\t%s%s" % (
+            time.strftime("%H:%M:%S"), nom, quoi, essai + 1, "%.1f s" % d if d is not None else "-",
+            "%.2f Mo" % (o / 1e6) if o is not None else "-", "ok" if ok else "ÉCHEC", (" : " + detail) if detail else "")
+        with self.verrou:
+            self.trace.append(ligne)
+            st = self.stats.setdefault(nom, {"durees": [], "octets": 0, "echecs": 0})
+            if d is not None and ok:
+                st["durees"].append(d)
+            st["octets"] += o or 0
+            if not ok:
+                st["echecs"] += 1
+
     # ------------------------------------------------------------------ réseau
-    def _page(self, conn, bbox, start, count, attendu, dossier, tri):
+    def _page(self, conn, bbox, start, count, attendu, dossier, tri, nom=""):
         """Télécharge une page ; renvoie [(start, chemin, n)] (plusieurs si la page a dû être coupée)."""
         voulu = min(count, attendu - start)
         derniere = None
+        quoi = "page %d–%d" % (start, start + voulu)
         for essai in range(ESSAIS):
             if self.isCanceled():
                 raise RuntimeError("annulé")
             try:
-                data = http_get_bytes(url_page(conn, bbox, start, count, tri), timeout_ms=DELAI_PAGE_MS)
+                data = http_get_bytes(url_page(conn, bbox, start, count, tri), timeout_ms=delai_page(conn))
                 d = json.loads(data.decode("utf-8", "replace"))
                 n = len(d.get("features", []))
                 # dernière page : la base vit (BD TOPO, GPU mis à jour en continu) ; quelques entités de plus
@@ -305,19 +370,21 @@ class TelechargementWfs(QgsTask):
                     p = os.path.join(dossier, "p_%09d.json" % start)
                     with open(p, "wb") as f:
                         f.write(data)
+                    self._tracer(nom, quoi, essai, True)
                     return [(start, p, n)]
                 derniere = "%d entités reçues au lieu de %d" % (n, voulu)
             except Exception as e:      # erreur HTTP, délai dépassé, réponse non JSON (exception du serveur)
                 derniere = str(e)[:200]
+            self._tracer(nom, quoi, essai, False, derniere)
             if essai < ESSAIS - 1:
-                self._msg("   page %d–%d, essai %d : %s → nouvel essai" % (start, start + voulu, essai + 1, derniere))
+                self._msg("   %s : %s, essai %d : %s → nouvel essai" % (nom, quoi, essai + 1, derniere))
                 time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
         if count // 2 >= TAILLE_MIN and voulu > 1:
             moitie = count // 2
-            self._msg("   page %d–%d en échec (%s) : coupée en deux" % (start, start + voulu, derniere))
-            res = self._page(conn, bbox, start, moitie, attendu, dossier, tri)
+            self._msg("   %s : %s en échec (%s) : coupée en deux" % (nom, quoi, derniere))
+            res = self._page(conn, bbox, start, moitie, attendu, dossier, tri, nom)
             if start + moitie < attendu:
-                res += self._page(conn, bbox, start + moitie, count - moitie, attendu, dossier, tri)
+                res += self._page(conn, bbox, start + moitie, count - moitie, attendu, dossier, tri, nom)
             return res
         raise Incomplet("page %d–%d impossible à télécharger (%s)" % (start, start + voulu, derniere))
 
@@ -328,12 +395,18 @@ class TelechargementWfs(QgsTask):
         derniere = None
         for essai in range(ESSAIS):
             try:
-                data = http_get_bytes(url_page(conn, bbox, 0, count, tri), timeout_ms=DELAI_PAGE_MS)
+                # première page : le serveur compte d'abord toutes les entités (numberMatched) avant de répondre
+                # (14 s mesurées le 02/12/2026 pour 72 603 tronçons) : délai plus long
+                data = http_get_bytes(url_page(conn, bbox, 0, count, tri),
+                                      timeout_ms=max(delai_page(conn), DELAI_PREMIERE_PAGE_MS))
                 d = json.loads(data.decode("utf-8", "replace"))
+                self._tracer(t["nom"], "première page", essai, True)
                 break
             except Exception as e:
                 derniere = str(e)[:200]
+                self._tracer(t["nom"], "première page", essai, False, derniere)
                 if essai < ESSAIS - 1:
+                    self._msg("   %s : première page, essai %d : %s → nouvel essai" % (t["nom"], essai + 1, derniere))
                     time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
         else:
             if count // 2 >= TAILLE_MIN:   # première page trop lourde pour le délai du serveur
@@ -362,7 +435,7 @@ class TelechargementWfs(QgsTask):
         total = len(debuts) + 1
 
         def une(start):
-            r = self._page(conn, bbox, start, count, attendu, dossier, tri)
+            r = self._page(conn, bbox, start, count, attendu, dossier, tri, t["nom"])
             faites[0] += 1
             if faites[0] % 10 == 0 or faites[0] == total:
                 self._msg("   %s : %d / %d pages" % (t["nom"], faites[0], total))
@@ -379,9 +452,12 @@ class TelechargementWfs(QgsTask):
             if self.isCanceled():
                 raise RuntimeError("annulé")
             try:
-                return nombre_annonce(http_get_bytes(url_decoupe(conn, bbox, hits=True), timeout_ms=DELAI_PAGE_MS))
+                n = nombre_annonce(http_get_bytes(url_decoupe(conn, bbox, hits=True), timeout_ms=delai_page(conn)))
+                self._tracer(conn["typename"], "nombre", essai, True)
+                return n
             except Exception as e:
                 derniere = str(e)[:200]
+                self._tracer(conn["typename"], "nombre", essai, False, derniere)
                 if essai < ESSAIS - 1:
                     time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
         raise Incomplet("nombre d'entités impossible à obtenir (%s)" % derniere)
@@ -410,17 +486,19 @@ class TelechargementWfs(QgsTask):
             if self.isCanceled():
                 raise RuntimeError("annulé")
             try:
-                data = http_get_bytes(url_decoupe(conn, bbox), timeout_ms=DELAI_PAGE_MS)
+                data = http_get_bytes(url_decoupe(conn, bbox), timeout_ms=delai_page(conn))
                 d = gml_vers_features(data)
                 n = len(d["features"])
                 if n >= attendu:        # la base vit : quelques entités de plus sont acceptées
                     p = os.path.join(dossier, "p_%09d.json" % i)
                     with open(p, "w", encoding="utf-8") as f:
                         json.dump(d, f)
+                    self._tracer(conn["typename"], "emprise %d" % (i + 1), essai, True)
                     return (i, p, n)
                 derniere = "%d entités reçues au lieu de %d" % (n, attendu)
             except Exception as e:
                 derniere = str(e)[:200]
+            self._tracer(conn["typename"], "emprise %d" % (i + 1), essai, False, derniere)
             if essai < ESSAIS - 1:
                 self._msg("   emprise %d, essai %d : %s → nouvel essai" % (i + 1, essai + 1, derniere))
                 time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
@@ -570,59 +648,100 @@ class TelechargementWfs(QgsTask):
 
     # ------------------------------------------------------------------ tâche
     def run(self):
-        for t in self.travaux:
-            if self.isCanceled():
-                break
-            debut = time.time()
-            res = {"nom": t["nom"], "ok": False, "n": 0, "attendu": None, "erreur": None, "km": t["km"]}
-            dossier = tempfile.mkdtemp(prefix="epes_wfs_")
-            try:
-                decoupe = est_decoupage(t["conn"])
-                for essai in range(ESSAIS):
-                    try:
-                        champs, geom = schema_xsd(t["conn"]) if decoupe else schema(t["conn"])
-                        break
-                    except Exception as e:
-                        if essai == ESSAIS - 1 or self.isCanceled():
-                            raise IOError("description de la couche (DescribeFeatureType) impossible : %s" % e)
-                        time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
-                attendu, pages = self._telecharger_decoupe(t, dossier) if decoupe else self._telecharger(t, dossier)
-                res["attendu"] = attendu
-                if attendu == 0:
-                    res["ok"], res["vide"] = True, True
-                elif decoupe:
-                    geom = (geom[0], self._type_geom(pages))
-                    res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
-                    res["ok"] = True
-                else:
-                    try:
-                        res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
-                    except Incomplet as e:
-                        # ordre des pages instable côté serveur : un nouvel essai, trié sur un identifiant
-                        tri = next((n for n, _ in champs if n in ("cleabs", "gid", "id")), None)
-                        if not tri or self.isCanceled():
-                            raise
-                        self._msg("   %s : %s → nouvel essai trié sur « %s »" % (t["nom"], e, tri))
-                        shutil.rmtree(dossier, ignore_errors=True)
-                        dossier = tempfile.mkdtemp(prefix="epes_wfs_")
-                        attendu, pages = self._telecharger(t, dossier, tri)
-                        res["attendu"] = attendu
-                        res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
-                    res["ok"] = True
-            except Exception as e:
-                res["erreur"] = "annulé" if self.isCanceled() else str(e)
-            finally:
-                shutil.rmtree(dossier, ignore_errors=True)
-            res["duree"] = time.time() - debut
-            self.resultats.append(res)
-            if res["ok"]:
-                self._msg("✓ %s : %d entité(s) en %s" % (t["nom"], res["n"], duree(res["duree"])) if not res.get("vide")
-                          else "— %s : aucune entité sur l'emprise" % t["nom"])
-            else:
-                self._msg("✗ %s : %s" % (t["nom"], res["erreur"]))
-            self.setProgress(100.0 * len(self.resultats) / len(self.travaux))
-        self.journaliser()
+        """Sources téléchargées SOURCES_PARALLELE à la fois (0.6.12), dans l'ordre de la liste."""
+        self.debut = time.time()
+        try:
+            en_parallele(self._source, self.travaux, n=SOURCES_PARALLELE)
+        finally:
+            self.journaliser()
+            self.ecrire_trace()
         return all(r["ok"] for r in self.resultats) and len(self.resultats) == len(self.travaux)
+
+    def _source(self, t):
+        if self.isCanceled():
+            return
+        debut = time.time()
+        res = {"nom": t["nom"], "ok": False, "n": 0, "attendu": None, "erreur": None, "km": t["km"]}
+        dossier = tempfile.mkdtemp(prefix="epes_wfs_")
+        try:
+            decoupe = est_decoupage(t["conn"])
+            for essai in range(ESSAIS):
+                try:
+                    champs, geom = schema_xsd(t["conn"]) if decoupe else schema(t["conn"])
+                    break
+                except Exception as e:
+                    if essai == ESSAIS - 1 or self.isCanceled():
+                        raise IOError("description de la couche (DescribeFeatureType) impossible : %s" % e)
+                    time.sleep(PAUSES[min(essai, len(PAUSES) - 1)])
+            garder = {x.lower() for x in champs_conn(t["conn"])}
+            if garder and not decoupe and geom[0]:
+                # 0.6.12 : seuls les champs gardés sont demandés (noms exacts du serveur) + la géométrie
+                noms = [n for n, _ in champs if n.lower() in garder]
+                if noms:
+                    t = dict(t, conn=dict(t["conn"], _propertyname=",".join(noms + [geom[0]])))
+                    self._msg("   %s : %d champ(s) demandé(s) sur %d (Listing › champs)" % (t["nom"], len(noms), len(champs)))
+            attendu, pages = self._telecharger_decoupe(t, dossier) if decoupe else self._telecharger(t, dossier)
+            res["attendu"] = attendu
+            if attendu == 0:
+                res["ok"], res["vide"] = True, True
+            elif decoupe:
+                geom = (geom[0], self._type_geom(pages))
+                res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
+                res["ok"] = True
+            else:
+                try:
+                    res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
+                except Incomplet as e:
+                    # ordre des pages instable côté serveur : un nouvel essai, trié sur un identifiant
+                    tri = next((n for n, _ in champs if n in ("cleabs", "gid", "id")), None)
+                    if not tri or self.isCanceled():
+                        raise
+                    self._msg("   %s : %s → nouvel essai trié sur « %s »" % (t["nom"], e, tri))
+                    shutil.rmtree(dossier, ignore_errors=True)
+                    dossier = tempfile.mkdtemp(prefix="epes_wfs_")
+                    attendu, pages = self._telecharger(t, dossier, tri)
+                    res["attendu"] = attendu
+                    res["n"], doublons = self._ecrire(t, champs, geom, pages, attendu)
+                res["ok"] = True
+        except Exception as e:
+            res["erreur"] = "annulé" if self.isCanceled() else str(e)
+        finally:
+            shutil.rmtree(dossier, ignore_errors=True)
+        res["duree"] = time.time() - debut
+        with self.verrou:
+            self.resultats.append(res)
+            fait = len(self.resultats)
+        if res["ok"]:
+            self._msg("✓ %s : %d entité(s) en %s%s" % (t["nom"], res["n"], duree(res["duree"]), self._resume(t))
+                      if not res.get("vide") else "— %s : aucune entité sur l'emprise" % t["nom"])
+        else:
+            self._msg("✗ %s : %s%s" % (t["nom"], res["erreur"], self._resume(t)))
+        self.setProgress(100.0 * fait / len(self.travaux))
+
+    def _resume(self, t):
+        """« (12 requêtes, 3,4 Mo, médiane 1,8 s, max 4,2 s, 1 nouvel essai) »."""
+        st = self.stats.get(t["nom"]) or self.stats.get(t["conn"]["typename"])
+        if not st or not st["durees"]:
+            return ""
+        ds = sorted(st["durees"])
+        return " (%d requête(s), %.1f Mo, médiane %.1f s, max %.1f s%s)" % (
+            len(ds), st["octets"] / 1e6, ds[len(ds) // 2], ds[-1],
+            ", %d nouvel(s) essai(s)" % st["echecs"] if st["echecs"] else "")
+
+    def ecrire_trace(self):
+        """4-DATA VECTEUR/EpesTelechargementsDetail.log : une ligne par requête (diagnostic des lenteurs)."""
+        if not self.trace:
+            return
+        try:
+            chemin = os.path.join(self.racine, "4-DATA VECTEUR", "EpesTelechargementsDetail.log")
+            os.makedirs(os.path.dirname(chemin), exist_ok=True)
+            with open(chemin, "a", encoding="utf-8") as f:
+                f.write("=== %s — WFS par pages ou par emprises, %d source(s), %s au total ===\n"
+                        % (datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), len(self.travaux),
+                           duree(time.time() - self.debut)))
+                f.write("\n".join(self.trace) + "\n\n")
+        except Exception:
+            pass
 
     def journaliser(self):
         """Même format que le journal de l'extracteur (lu par « Relancer les téléchargements manquants »)."""

@@ -36,7 +36,11 @@ DOSSIER_DEFAUT = PROJET_DEFAUT + r"\9-PUBLICATION"
 # 0.6.4 (27/11/2026) : dossier OUTIL SYNTHESE supprimé, 9-PUBLICATION est à la racine de PROJET QGIS EPES.
 # Emplacements essayés dans l'ordre si le dossier mémorisé ne contient pas de publication.
 ANCIEN_INTERMEDIAIRE = "OUTIL SYNTHESE"
-CANDIDATS = (DOSSIER_DEFAUT, PROJET_DEFAUT + "\\" + ANCIEN_INTERMEDIAIRE + r"\9-PUBLICATION")
+# 0.6.17 (02/12/2026) : le SharePoint GEORAMA est synchronisé selon les postes dans C:\1drv\INDDIGO (resynchronisation)
+# ou C:\INDDIGO (emplacement d'origine, à la racine de C:) ; les deux sont essayés.
+PROJETS_DEFAUT = (PROJET_DEFAUT, r"C:\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES")
+CANDIDATS = tuple(p + r"\9-PUBLICATION" for p in PROJETS_DEFAUT) + tuple(
+    p + "\\" + ANCIEN_INTERMEDIAIRE + r"\9-PUBLICATION" for p in PROJETS_DEFAUT)
 CLE_DOSSIER = "epes_assembleur/dossier_publication"
 CLE_INTERNE = "epes_assembleur/modeles_internes"       # "1" : forcer la copie interne (dépannage)
 FORMATS_LUS = {1}

@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.16)
+# EPES – Création de projet de mission (prototype 0.6.17)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,14 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.17 – Deux emplacements GEORAMA (02/12/2026)
+
+- Le plugin cherche la publication dans `C:\1drv\INDDIGO\GEOMATIQUE - GEORAMA\02-DEVELOPPEMENT\PROJET QGIS EPES\9-PUBLICATION`
+  puis dans `C:\INDDIGO\GEOMATIQUE - GEORAMA\…\9-PUBLICATION` (SharePoint synchronisé à la racine de C:), après
+  le dossier choisi avec « changer… ».
+- `chemins.json` / `chemins.local.json` : `racine_georama` accepte une liste de chemins ; le premier qui existe
+  est retenu (`EPES_RACINE` : chemins séparés par « ; »).
 
 ## 0.6.16 – Code séparable de GEORAMA (dépôt Forgejo) (02/12/2026)
 

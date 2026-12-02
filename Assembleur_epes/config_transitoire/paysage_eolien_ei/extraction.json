@@ -1,0 +1,142 @@
+{
+ "_lisez_moi": "Configuration de l'extraction pour ce modèle (non générée par le découpage). a_cocher : sources cochées d'office. sources_supplementaires : sources ajoutées à l'extracteur (format sources.py). tables_supplementaires : tables PostgreSQL sans géométrie (service pg), colonnes_attendues contrôlées et renommées si besoin. sources_alternatives : fichiers à privilégier pour une couche du modèle (clé de couche → chemins relatifs à la mission). Nom WFS « *:couche » : espace de noms lu dans le GetCapabilities au moment du téléchargement. champs_attendus : champs dont dépend le style, contrôlés à la création. a_decocher : données du modèle à ne plus cocher d'office (ex. RGE ALTI 5 m, remplacé par la BD ALTI 25 m pour le Paysage éolien, décision du 24/11/2026 ; le RGE ALTI reste disponible pour d'autres thématiques).",
+ "a_cocher": [
+  "adp_bien_unesco",
+  "bdcarthage_troncon",
+  "insee_uu_composition_communale",
+  "insee_uu_uu2020",
+  "zones_necessitant_avis_gestionnaire_terrestre",
+  "ign_bdalti_25m"
+ ],
+ "sources_supplementaires": [
+  {
+   "groupe": "Paysage",
+   "source": {
+    "id": "bdcarthage_troncon",
+    "name": "Cours d'eau (BD Carthage)",
+    "type": "postgis",
+    "nomenclature": "bdcarthage_troncon",
+    "conn": {
+     "service": "referentiels",
+     "schema": "sandre",
+     "table": "bd_carthage_cours_d_eau",
+     "geom_column": "geom",
+     "srid": 2154
+    },
+    "target": {
+     "folder": "4-DATA VECTEUR/Milieu_naturel"
+    }
+   }
+  },
+  {
+   "groupe": "Paysage",
+   "source": {
+    "id": "zones_necessitant_avis_gestionnaire_terrestre",
+    "name": "Zones nécessitant l'avis du gestionnaire (terrestre)",
+    "type": "wfs",
+    "nomenclature": "zones_necessitant_avis_gestionnaire_terrestre",
+    "conn": {
+     "base_url": "https://data.geopf.fr/wfs",
+     "typename": "*:zones_necessitant_avis_gestionnaire_terrestre",
+     "version": "auto"
+    },
+    "target": {
+     "folder": "4-DATA VECTEUR/Paysage/Données réglementaires"
+    }
+   }
+  },
+  {
+   "groupe": "Paysage",
+   "source": {
+    "id": "ign_bdalti_25m",
+    "name": "Altimétrie MNT 25 m (BD ALTI)",
+    "type": "raster_ign",
+    "nomenclature": "ign_bdalti_25m",
+    "conn": {
+     "wms_url": "https://data.geopf.fr/wms-r",
+     "layer": "ELEVATION.ELEVATIONGRIDCOVERAGE",
+     "layer_secours": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES",
+     "resolution": 25
+    },
+    "target": {
+     "folder": "3-DATA RASTER"
+    }
+   }
+  }
+ ],
+ "tables_supplementaires": [
+  {
+   "id": "insee_uu_composition_communale",
+   "name": "Unités urbaines 2020 – composition communale (INSEE)",
+   "service": "referentiels",
+   "schema": "insee",
+   "table": "uu_composition_communale",
+   "nomenclature": "insee_uu_composition_communale",
+   "dossier": "2-DATA TABLEUR",
+   "colonnes_attendues": [
+    "Code géographique",
+    "Unité urbaine 2020"
+   ],
+   "alias": {
+    "Code géographique": [
+     "codgeo",
+     "code_geographique",
+     "insee_com"
+    ],
+    "Unité urbaine 2020": [
+     "uu2020",
+     "unite_urbaine_2020"
+    ]
+   }
+  },
+  {
+   "id": "insee_uu_uu2020",
+   "name": "Unités urbaines 2020 – liste et type (INSEE)",
+   "service": "referentiels",
+   "schema": "insee",
+   "table": "uu_uu2020",
+   "nomenclature": "insee_uu_uu2020",
+   "dossier": "2-DATA TABLEUR",
+   "colonnes_attendues": [
+    "Unité urbaine 2020",
+    "Type d'unité urbaine"
+   ],
+   "alias": {
+    "Unité urbaine 2020": [
+     "uu2020",
+     "unite_urbaine_2020"
+    ],
+    "Type d'unité urbaine": [
+     "type_uu",
+     "type_uu2020",
+     "type_unite_urbaine"
+    ]
+   }
+  }
+ ],
+ "sources_alternatives": {
+  "unite_urbaine_2020_composition_communale": [
+   "2-DATA TABLEUR/insee_uu_composition_communale.gpkg"
+  ],
+  "unite_urbaine_2020_uu2020": [
+   "2-DATA TABLEUR/insee_uu_uu2020.gpkg"
+  ],
+  "zones_avis_gestionnaire": [
+   "4-DATA VECTEUR/Paysage/Données réglementaires/zones_necessitant_avis_gestionnaire_terrestre.gpkg"
+  ],
+  "ign_rgealti_5m": [
+   "3-DATA RASTER/ign_bdalti_25m.tif"
+  ]
+ },
+ "champs_attendus": {
+  "zones_avis_gestionnaire": [
+   "zonage"
+  ],
+  "zvi_prediag": [
+   "RESULT"
+  ]
+ },
+ "a_decocher": [
+  "ign_rgealti_5m"
+ ]
+}

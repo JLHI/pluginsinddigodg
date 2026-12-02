@@ -1,0 +1,13 @@
+{
+  "_lisez_moi": "Couches du modèle produites à partir d'une sortie de l'extracteur. Fichier de configuration du modèle (non généré par le découpage). Le fichier dérivé n'est créé que s'il n'existe pas ; la sortie de l'extracteur n'est jamais modifiée.",
+  "derivations": [
+    {
+      "cle": "adp_mh",
+      "type": "centroides",
+      "nomenclature_extracteur": "adp_mh",
+      "depuis": "4-DATA VECTEUR/Patrimoine/adp_mh.gpkg|layername=adp_mh",
+      "vers": "4-DATA VECTEUR/Patrimoine/adp_mh_centroid.gpkg",
+      "note": "Monuments historiques en points (centroïdes des emprises de l'Atlas des patrimoines)"
+    }
+  ]
+}

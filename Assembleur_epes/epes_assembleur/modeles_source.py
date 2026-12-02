@@ -286,10 +286,14 @@ CLE_CHAINE = "epes_assembleur/chaine"     # 0.6.16 : chaine.py choisi par l'édi
 
 def chaine():
     """Chemin de chaine.py : celui choisi dans la fenêtre « Publier les modèles » (code rangé dans un dépôt Forgejo,
-    0.6.16), sinon à côté du dossier de publication (PROJET QGIS EPES/6-CODE/outils, organisation historique)."""
+    0.6.16), sinon celui du dépôt quand le plugin y est lancé (<dépôt>/outils, 0.6.18), sinon à côté du dossier de
+    publication (PROJET QGIS EPES/6-CODE/outils, organisation historique)."""
     choisi = str(_reglages().value(CLE_CHAINE, "") or "")
     if choisi and os.path.isfile(choisi):
         return choisi
+    voisine = os.path.normpath(os.path.join(ICI, "..", "outils", "chaine.py"))
+    if os.path.isfile(voisine):     # 0.6.18 : plugin lancé depuis le dépôt (ex. PluginsInddigoDG/Assembleur_epes)
+        return voisine
     return os.path.join(os.path.dirname(os.path.normpath(dossier_publication())), "6-CODE", "outils", "chaine.py")
 
 

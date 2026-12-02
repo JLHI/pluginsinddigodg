@@ -277,6 +277,18 @@ def est_editeur():
     return utilisateur().lower() in editeurs()
 
 
+CLE_CHAINE = "epes_assembleur/chaine"     # 0.6.16 : chaine.py choisi par l'éditeur (code dans un dépôt Forgejo)
+
+
 def chaine():
-    """Chemin de chaine.py à côté du dossier de publication (PROJET QGIS EPES/6-CODE/outils)."""
+    """Chemin de chaine.py : celui choisi dans la fenêtre « Publier les modèles » (code rangé dans un dépôt Forgejo,
+    0.6.16), sinon à côté du dossier de publication (PROJET QGIS EPES/6-CODE/outils, organisation historique)."""
+    choisi = str(_reglages().value(CLE_CHAINE, "") or "")
+    if choisi and os.path.isfile(choisi):
+        return choisi
     return os.path.join(os.path.dirname(os.path.normpath(dossier_publication())), "6-CODE", "outils", "chaine.py")
+
+
+def choisir_chaine(chemin):
+    """Mémorise l'emplacement de chaine.py (vide : retour à l'emplacement historique)."""
+    _reglages().setValue(CLE_CHAINE, chemin or "")

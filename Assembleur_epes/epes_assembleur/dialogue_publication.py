@@ -23,7 +23,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from qgis.PyQt.QtCore import QTimer, QUrl
 from qgis.PyQt.QtGui import QDesktopServices, QFont
 from qgis.PyQt.QtWidgets import (
-    QDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
+    QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout,
 )
 from qgis.core import QgsApplication, QgsTask
 
@@ -123,9 +123,14 @@ class DialoguePublication(QDialog):
         self.bt_rapport.clicked.connect(lambda: self._ouvrir("RAPPORT_CONTROLE.md"))
         self.bt_journal = QPushButton("Journal des modèles")
         self.bt_journal.clicked.connect(lambda: self._ouvrir(os.path.join("8-DOCUMENTATION", "journal_modeles.md")))
+        self.bt_code = QPushButton("Emplacement du code…")     # 0.6.16 : chaine.py rangé dans un dépôt Forgejo
+        self.bt_code.setToolTip("Choisir le fichier outils/chaine.py du dépôt du code (Forgejo), quand le code n'est "
+                                "plus dans PROJET QGIS EPES/6-CODE. Les chemins de GEORAMA se règlent dans "
+                                "chemins.json / chemins.local.json à la racine du dépôt.")
+        self.bt_code.clicked.connect(self._choisir_code)
         self.bt_fermer = QPushButton("Fermer")
         self.bt_fermer.clicked.connect(self.close)
-        for b in (self.bt_publier, self.bt_restaurer, self.bt_rapport, self.bt_journal):
+        for b in (self.bt_publier, self.bt_restaurer, self.bt_rapport, self.bt_journal, self.bt_code):
             h.addWidget(b)
         h.addStretch(1)
         h.addWidget(self.bt_fermer)
@@ -174,7 +179,10 @@ class DialoguePublication(QDialog):
         chaine = ms.chaine()
         manquants = self._manquants()
         if not os.path.exists(chaine):
-            lignes.append("<span style='color:#b00'>Chaîne introuvable : %s</span>" % chaine)
+            lignes.append("<span style='color:#b00'>Chaîne introuvable : %s – bouton « Emplacement du code… » "
+                          "pour choisir outils/chaine.py du dépôt</span>" % chaine)
+        else:
+            lignes.append("<b>Chaîne :</b> %s" % chaine)
         if manquants:
             lignes.append("<span style='color:#b00'>Module(s) Python manquant(s) dans QGIS : %s. Installation : "
                           "OSGeo4W Shell → <code>python -m pip install %s</code> (droits selon votre poste ; "
@@ -184,6 +192,13 @@ class DialoguePublication(QDialog):
         self.bt_publier.setEnabled(libre and ms.est_editeur() and os.path.exists(chaine) and not manquants)
         self.bt_restaurer.setEnabled(libre and ms.est_editeur() and os.path.exists(chaine) and bool(prec))
         self.bt_fermer.setEnabled(libre)
+
+    def _choisir_code(self):
+        ch, _ = QFileDialog.getOpenFileName(self, "chaine.py du dépôt du code (dossier outils)",
+                                            os.path.dirname(ms.chaine()), "chaine.py (chaine.py)")
+        if ch:
+            ms.choisir_chaine(ch)
+            self._rafraichir()
 
     def _ouvrir(self, rel):
         ch = os.path.join(self._racine(), rel)

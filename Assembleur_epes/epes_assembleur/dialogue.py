@@ -953,8 +953,15 @@ class DialogueGeneration(QDialog):
 
     @staticmethod
     def _libelle_donnee(s):
-        """Onglet Données (0.6.13) : « Source – Nom de la donnée » (ex. « IGN – Routes »), sans le thème."""
-        return "%s – %s" % (s.get("source") or ex.source_affichee(s), s["nom"])
+        """Onglet Données (0.6.13) : « Source – Nom de la donnée » (ex. « IGN – Routes »), sans le thème.
+        0.6.14 : la source déjà écrite dans le nom n'est pas répétée (« RTE - Lignes aériennes » → « RTE – Lignes
+        aériennes », « Éolien - Mâts (Géorisques) » → « Géorisques – Éolien - Mâts »)."""
+        src = s.get("source") or ex.source_affichee(s)
+        nom = s["nom"].strip()
+        e = re.escape(src)
+        nom = re.sub(r"^%s\s*[-–—:]\s*" % e, "", nom, flags=re.I)          # « RTE - … », « INPN - … »
+        nom = re.sub(r"\s*\(%s\)$" % e, "", nom, flags=re.I)               # « … (Géorisques) »
+        return "%s – %s" % (src, nom or s["nom"])
 
     def _modele_change(self, *a):
         def cle(s):

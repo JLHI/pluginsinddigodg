@@ -1,0 +1,32 @@
+{
+ "_lisez_moi": "Configuration de téléchargement du modèle Paysage PV – état initial. Les sources de l'extracteur utilisées par le modèle sont cochées d'office (lues dans couches.json).",
+ "champs_attendus": {
+  "zvi_prediag": [
+   "RESULT"
+  ]
+ },
+ "sources_supplementaires": [
+  {
+   "groupe": "Paysage",
+   "source": {
+    "id": "bdcarthage_troncon",
+    "name": "Cours d'eau (BD Carthage)",
+    "type": "postgis",
+    "nomenclature": "bdcarthage_troncon",
+    "conn": {
+     "service": "referentiels",
+     "schema": "sandre",
+     "table": "bd_carthage_cours_d_eau",
+     "geom_column": "geom",
+     "srid": 2154
+    },
+    "target": {
+     "folder": "4-DATA VECTEUR/Milieu_naturel"
+    }
+   }
+  }
+ ],
+ "a_cocher": [
+  "bdcarthage_troncon"
+ ]
+}

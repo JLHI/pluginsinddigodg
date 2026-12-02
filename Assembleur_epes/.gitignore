@@ -1,0 +1,19 @@
+# Dépôt du code de l'outil EPES (02/12/2026)
+# Chemins propres à un poste (voir chemins.json)
+chemins.local.json
+
+# Python
+__pycache__/
+*.pyc
+
+# Copie interne des modèles, reconstruite à chaque paquet (source : 9-PUBLICATION sur GEORAMA)
+epes_assembleur/modeles/
+
+# Paquets du plugin (déposés dans 7-DISTRIBUTION sur GEORAMA, ou en « release » Forgejo)
+*.zip
+
+# Fichiers de travail
+*.part.gpkg
+*.tmp
+~$*
+.vscode/

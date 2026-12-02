@@ -1,0 +1,18 @@
+{
+ "_lisez_moi": "Calculs du modèle Paysage PV – état initial (même fonctionnement que l'éolien, avec la seule AEPE) : emprise d'étude = AEPE de la couche des aires d'étude ; à défaut, emprise provisoire = ZIP + périmètre saisi ; étiquettes limitées aux aires d'étude.",
+ "emprise": {
+  "cle_aires": "aep__aires_d_etude_paysageres",
+  "champ": "ae",
+  "valeur": "AEPE"
+ },
+ "etiquettes_aires": {
+  "_note": "Règle EPES : étiquettes limitées aux entités situées dans les aires d'étude (propriété « Afficher l'étiquette », variable @epes_etiquettes_aires = 1 quand les aires sont dessinées), sauf départements et gabarits.",
+  "couches_exclues": [
+   "Départements",
+   "Département Encart"
+  ],
+  "prefixes_exclus": [
+   "Template - "
+  ]
+ }
+}

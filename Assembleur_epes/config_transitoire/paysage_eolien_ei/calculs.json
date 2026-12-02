@@ -1,0 +1,136 @@
+{
+ "_lisez_moi": "Calculs du modèle (fichier de configuration, non généré par le découpage). Emprise d'étude : l'AEPE de la couche des aires d'étude ; à défaut, emprise provisoire = ZIP + périmètre saisi. Les fichiers calculés ne sont jamais écrasés : la mise à jour écrit un nouveau fichier daté et y rebranche la couche. champs_calcules : champs virtuels (expressions QGIS) ajoutés à une couche s'ils n'existent pas dans sa donnée ; recalculés en continu, aucun fichier n'est modifié. reseau : carrefours, étiquettes de routes, villes et temps d'accès à la ZIP (carte Parcourir). categories_depuis_donnees : légende construite à partir des valeurs présentes dans la donnée.",
+ "emprise": {
+  "cle_aires": "aep__aires_d_etude_paysageres",
+  "champ": "ae",
+  "valeur": "AEPE"
+ },
+ "relief": {
+  "cle": "ign_rgealti_5m",
+  "masque_terre": "limite_communale",
+  "_note_masque": "Bornes du relief et points haut / bas calculés sur l'emprise d'étude limitée aux communes (terres) : sur le littoral, rien en mer."
+ },
+ "points_haut_bas": {
+  "cle": "points_haut_bas",
+  "vers": "4-DATA VECTEUR/Milieu_physique/points_haut_bas.gpkg"
+ },
+ "courbes": {
+  "cle": "courbes_niveau_20m",
+  "intervalle": 20,
+  "vers": "4-DATA VECTEUR/Milieu_physique/courbes_niveau_20m.gpkg"
+ },
+ "champs_calcules": {
+  "eti_normal_ign_habiter": [
+   {
+    "nom": "ae",
+    "type": "texte",
+    "note": "aire d'étude la plus proche de la ZIP contenant le chef-lieu (AEPI, sinon AEPR, sinon AEPE)",
+    "expression": "with_variable('a', overlay_within('{{lyr:aep__aires_d_etude_paysageres}}', \"ae\"),\n  CASE WHEN array_contains(@a, 'AEPI') THEN 'AEPI'\n       WHEN array_contains(@a, 'AEPR') THEN 'AEPR'\n       WHEN array_contains(@a, 'AEPE') THEN 'AEPE' END)"
+   },
+   {
+    "nom": "surface",
+    "type": "reel",
+    "note": "surface de la commune en km²",
+    "expression": "area(geometry(get_feature('{{lyr:limite_communale}}', 'insee_com', \"insee_com\"))) / 1000000"
+   },
+   {
+    "nom": "densit_pop",
+    "type": "reel",
+    "note": "population de la commune / surface de la commune (hab/km²)",
+    "expression": "with_variable('c', get_feature('{{lyr:limite_communale}}', 'insee_com', \"insee_com\"),\n  attribute(@c, 'population') / (area(geometry(@c)) / 1000000))"
+   }
+  ]
+ },
+ "reseau": {
+  "_note": "Réseau retenu : importance <= 3 et nature hors Sentier, Piste cyclable, Chemin, Escalier ; ronds-points regroupés ; carrefour majeur (étiquettes) = au moins 4 branches ; villes-carrefours classées par hiérarchie des routes (voir noeuds) ; arrivée au premier contact avec le contour de la ZIP ; calcul local (sans API), vitesses BD TOPO (vitesse_moyenne_vl, 50 km/h à défaut), sens de circulation non pris en compte.",
+  "routes": "bdtopo_route__routes_principales",
+  "branches_min": 4,
+  "longueur_min_etiquette_m": 1000,
+  "couches_etiquettes": [
+   "bdtopo_route__routes_principales",
+   "bdtopo_route__routes_fond"
+  ],
+  "noeuds": {
+   "cle": "noeuds_routiers",
+   "vers": "4-DATA VECTEUR/Milieu_humain/noeuds_routiers.gpkg",
+   "n_villes": 5,
+   "chefs_lieux": "ign_chef_lieux",
+   "communes": "limite_communale",
+   "_note": "Villes-carrefours (2-3-04) : carrefours entre au moins 2 routes numérotées (branches_min branches), nœuds à moins de rayon_regroupement_m regroupés ; score = somme des poids_importance des routes numérotées distinctes ; le meilleur carrefour de chaque commune de l'emprise, puis les n_villes premiers (égalité : population) ; même croisement à moins de ecart_min_m d'un carrefour retenu écarté. Règle de la 0.5.15 (24/11/2026), à valider.",
+   "branches_min": 3,
+   "rayon_regroupement_m": 400,
+   "poids_importance": {
+    "1": 4,
+    "2": 2,
+    "3": 1
+   },
+   "ecart_min_m": 5000
+  },
+  "controle_carrefours": "4-DATA VECTEUR/Milieu_humain/controle_carrefours.gpkg",
+  "controle_trajets": "4-DATA VECTEUR/Milieu_humain/controle_trajets_villes_zip.gpkg",
+  "etiquettes": {
+   "cle": "etiquettes_routes",
+   "vers": "4-DATA VECTEUR/Milieu_humain/etiquettes_routes.gpkg",
+   "longueur_min_m": 1000,
+   "ecart_min_m": 5000,
+   "_note": "Une ligne par tronçon d'itinéraire numéroté entre deux carrefours majeurs (≥ 1 km), étiquette au milieu ; pour un même numéro, un tronçon dont le milieu est à moins de ecart_min_m d'un tronçon plus long est masqué (afficher = 0, modifiable à la main)."
+  }
+ },
+ "categories_depuis_donnees": {
+  "ffr_gr": {
+   "champ": "Nom"
+  },
+  "ffr_grp": {
+   "champ": "nom"
+  }
+ },
+ "stats_aires": {
+  "_note": "Statistiques par aire d'étude (aires entières, AEPE ⊃ AEPR ⊃ AEPI) pour 2-3-06 et 2-3-07. valeurs_classe : valeurs du champ de protection comptées comme « classé » (décision du 24/11/2026 : « Classé », « Classé-Inscrit », « Partiellement Classé » et « Partiellement Classé-Inscrit » ; « Inscrit » et « Partiellement inscrit » non comptés).",
+  "cle": "stats_aires",
+  "vers": "4-DATA VECTEUR/Paysage/stats_aires.gpkg",
+  "zvi": {
+   "cle": "zvi_prediag",
+   "filtre": "\"RESULT\" > 0"
+  },
+  "mh": {
+   "cle": "adp_mh",
+   "champ_categorie": "categorie",
+   "champ_protection": "legende",
+   "valeurs_classe": [
+    "classé",
+    "classé-inscrit",
+    "partiellement classé",
+    "partiellement classé-inscrit"
+   ]
+  },
+  "sites": {
+   "cle": "adp_site_classe_inscrit",
+   "champ": "critere_cl",
+   "valeur_classe": "Classé"
+  }
+ },
+ "patrimoine_communes": {
+  "_note": "Labels des communes (2-3-05), même structure que patrimoine_communes.xlsx. pbvf, pbdf, pcc, vah : table de référence (listes officielles) ; spr, unesco, sc_si : couches de l'Atlas des patrimoines de la mission (recouvrement > seuil_m2).",
+  "cle": "patrimoine_communes_patrimoine_communes",
+  "vers": "2-DATA TABLEUR/patrimoine_communes.gpkg",
+  "communes": "4-DATA VECTEUR/Administratif/ign_commune.gpkg|layername=ign_commune",
+  "atlas": {
+   "spr": "4-DATA VECTEUR/Patrimoine/adp_spr.gpkg",
+   "unesco": "4-DATA VECTEUR/Patrimoine/adp_bien_unesco.gpkg",
+   "sc_si": "4-DATA VECTEUR/Patrimoine/adp_site_classe_inscrit.gpkg"
+  },
+  "reference": "references/labels_communes.csv",
+  "complements": "references/labels_communes_complements.csv",
+  "seuil_m2": 1000
+ },
+ "etiquettes_aires": {
+  "_note": "Règle EPES : étiquettes limitées aux entités situées dans les aires d'étude (propriété « Afficher l'étiquette », variable @epes_etiquettes_aires = 1 quand les aires sont dessinées), sauf départements et gabarits.",
+  "couches_exclues": [
+   "Départements",
+   "Département Encart"
+  ],
+  "prefixes_exclus": [
+   "Template - "
+  ]
+ }
+}

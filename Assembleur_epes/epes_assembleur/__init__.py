@@ -1,4 +1,3 @@
 # -*- coding: utf-8 -*-
-def classFactory(iface):  # noqa: N802 (convention QGIS)
-    from .plugin import EpesAssembleur
-    return EpesAssembleur(iface)
+# Assembleur EPES : sous-paquet de PluginsInddigoDG (chargé par lanceurs/assembleur_epes.py).
+# Pas de classFactory ni de metadata.txt ici : ce n'est plus un plugin QGIS autonome.

@@ -7,7 +7,7 @@ conception, publication…) restent sur **GEORAMA**, dans `PROJET QGIS EPES` : i
 
 | Dossier / fichier | Rôle |
 | --- | --- |
-| `epes_assembleur/` | Plugin QGIS (sans `modeles/`, copie interne reconstruite à chaque paquet) ; version dans `metadata.txt`, historique dans son `LISEZ-MOI.md` |
+| `epes_assembleur/` | Code de l'outil, chargé par PluginsInddigoDG (sans `modeles/`, copie interne reconstruite à chaque paquet) ; version dans `version.txt` (surtout pas de `metadata.txt` : il casserait l'installation de PluginsInddigoDG), historique dans `CHANGELOG.md` et son `LISEZ-MOI.md` |
 | `epes_assembleur/extracteur/` | Extracteur EPES (base : Epes_Data_Extractor de PluginsInddigoDG) ; `sources.py` = copie interne des sources (même contenu que le Listing) |
 | `outils/` | Chaîne de publication et outils de maintenance (Python 3, `openpyxl`, `lxml`, sans QGIS) ; `outils/historique/` : scripts déjà appliqués, pour mémoire |
 | `config_transitoire/` | `volets.json` (modèles déclarés) et configuration de chaque volet (`extraction.json`, `calculs.json`, `derivations.json`, GeoPackage vide du consultant) |

@@ -38,6 +38,40 @@ def ajouter_sources(supplementaires):
     return ajoutees
 
 
+# 0.6.13 : producteur affiché dans l'onglet Données (« Source – Nom ») ; la colonne « Source » du Listing données
+# (onglet Plugin transcription) prime ; à défaut (sources ajoutées par un modèle, publication antérieure), déduit
+# du début de la nomenclature, puis du serveur ou du schéma PostgreSQL.
+SOURCE_PAR_PREFIXE = (
+    ("adp_", "Atlas des patrimoines"), ("dt_", "DATAtourisme"), ("on3v_", "ON3V"), ("bdtopage_", "Sandre"),
+    ("bdcarthage", "Sandre"), ("sncf_", "SNCF"), ("ffr_", "FFRandonnée"), ("georisques_", "Géorisques"),
+    ("atlasante_", "Atlasanté"), ("enedis_", "Enedis"), ("grdf_", "GRDF"), ("ign_prescription_", "Géoportail de l'urbanisme"),
+    ("ign_zonages_urbanisme", "Géoportail de l'urbanisme"), ("inra_", "INRAE"), ("fh_", "lafibre.info"), ("onf_", "ONF"), ("rte_", "RTE"),
+    ("brgm_", "BRGM"), ("sage_", "Sandre"), ("inpn_", "INPN"), ("insee_", "INSEE"), ("ign_", "IGN"), ("bdtopo_", "IGN"),
+    ("bdforet_", "IGN"), ("itineraires_randonnees", "IGN"), ("zones_necessitant_avis_gestionnaire", "IGN"),
+)
+SOURCE_PAR_SERVEUR = (("geopf.fr", "IGN"), ("georisques.gouv.fr", "Géorisques"), ("sandre.eaufrance.fr", "Sandre"),
+                      ("patrimoines.culture.fr", "Atlas des patrimoines"), ("geo-ide", "Géo-IDE"))
+
+
+def source_affichee(s):
+    """Producteur de la donnée pour l'affichage (« IGN », « Géorisques »…), jamais vide."""
+    v = s.get("source")
+    if isinstance(v, str) and v.strip():
+        return v.strip()
+    n = (s.get("nomenclature") or "").lower()
+    for p, lib in SOURCE_PAR_PREFIXE:
+        if n.startswith(p):
+            return lib
+    conn = s.get("conn") or {}
+    url = str(conn.get("base_url") or conn.get("url") or conn.get("wms_url") or "")
+    for m, lib in SOURCE_PAR_SERVEUR:
+        if m in url:
+            return lib
+    if conn.get("schema"):
+        return str(conn["schema"]).upper()
+    return "Autre"
+
+
 def sources_disponibles():
     """Sources de l'extracteur, dans l'ordre (et avec l'indice) attendu par ses paramètres."""
     res = []
@@ -47,11 +81,12 @@ def sources_disponibles():
         for i, s in enumerate(_sorted_sources(g)):
             res.append({"groupe": g, "index": i, "nom": s.get("name", s["id"]),
                         "nomenclature": s.get("nomenclature", s["id"]), "type": s.get("type", ""),
-                        "dossier": s.get("target", {}).get("folder", "")})
+                        "dossier": s.get("target", {}).get("folder", ""),
+                        "source": source_affichee(dict(s, nomenclature=s.get("nomenclature", s["id"])))})
     for t in TABLES:
         res.append({"groupe": "Tables", "index": None, "nom": t.get("name", t["id"]),
                     "nomenclature": t["nomenclature"], "type": "table_postgres",
-                    "dossier": t["dossier"], "def": t})
+                    "dossier": t["dossier"], "def": t, "source": source_affichee(t)})
     return res
 
 

@@ -939,6 +939,11 @@ class DialogueGeneration(QDialog):
         except Exception:
             return {} if nom.endswith(("projet.json", "derivations.json", "extraction.json")) else []
 
+    @staticmethod
+    def _libelle_donnee(s):
+        """Onglet Données (0.6.13) : « Source – Nom de la donnée » (ex. « IGN – Routes »), sans le thème."""
+        return "%s – %s" % (s.get("source") or ex.source_affichee(s), s["nom"])
+
     def _modele_change(self, *a):
         def cle(s):
             return (s["groupe"], s["index"], s["nomenclature"], s["nom"])
@@ -946,7 +951,7 @@ class DialogueGeneration(QDialog):
         if sorted(actuelles, key=str) != sorted((cle(s) for s in self.sources), key=str):  # sources changées
             self.lst_sources.clear()
             for s in self.sources:
-                it = QListWidgetItem("%s – %s" % (s["groupe"], s["nom"]))
+                it = QListWidgetItem(self._libelle_donnee(s))
                 it.setData(Qt.UserRole, s)
                 it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
                 it.setCheckState(Qt.Unchecked)
@@ -972,7 +977,7 @@ class DialogueGeneration(QDialog):
             s = it.data(Qt.UserRole)
             cible = ex.fichier_cible(racine, s) if racine else ""
             present = bool(racine) and os.path.exists(cible)
-            base = "%s – %s" % (s["groupe"], s["nom"])
+            base = self._libelle_donnee(s)
             fl = it.flags()
             if present and (etat.get(s["nom"]) == "echec" or ex.fichier_douteux(cible)):
                 self.douteux.add(s["nomenclature"])

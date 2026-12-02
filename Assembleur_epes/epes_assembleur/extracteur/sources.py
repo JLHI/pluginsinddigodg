@@ -13,6 +13,7 @@ DEFAULT_CONFIG = {
                     "name": "Chef-lieux",
                     "type": "postgis",
                     "nomenclature": "ign_chef_lieux",
+                    "source": "IGN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "ign",
@@ -27,6 +28,7 @@ DEFAULT_CONFIG = {
                     "name": "Communes",
                     "type": "postgis",
                     "nomenclature": "ign_commune",
+                    "source": "IGN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "ign",
@@ -41,6 +43,7 @@ DEFAULT_CONFIG = {
                     "name": "Départements",
                     "type": "postgis",
                     "nomenclature": "ign_departement",
+                    "source": "IGN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "ign",
@@ -65,6 +68,7 @@ DEFAULT_CONFIG = {
                     "name": "Bien Unesco",
                     "type": "wfs",
                     "nomenclature": "adp_bien_unesco",
+                    "source": "Atlas des patrimoines",
                     "conn": {
                         "base_url": "http://atlas.patrimoines.culture.fr/cgi-bin/mapserv?MAP=/home/atlas-mapserver/production/var/data/MD_2556/MD_2556.map",
                         "typename": "MD_2556",
@@ -80,6 +84,7 @@ DEFAULT_CONFIG = {
                     "name": "Monument historique (MH) – Emprise",
                     "type": "api_adp_dynamic",
                     "nomenclature": "adp_mh",
+                    "source": "Atlas des patrimoines",
                     "conn": {
                         "category_filter": [
                             "Monument historique",
@@ -93,6 +98,7 @@ DEFAULT_CONFIG = {
                     "name": "Périmètre de protection autour des MH",
                     "type": "api_adp_dynamic",
                     "nomenclature": "adp_perimetre_mh",
+                    "source": "Atlas des patrimoines",
                     "conn": {
                         "category_filter": [
                             "Périmètre de protection d'un monument historique"
@@ -105,6 +111,7 @@ DEFAULT_CONFIG = {
                     "name": "Site classé et inscrit",
                     "type": "api_adp_dynamic",
                     "nomenclature": "adp_site_classe_inscrit",
+                    "source": "Atlas des patrimoines",
                     "conn": {
                         "category_filter": ["Site classé ou inscrit"]
                     },
@@ -115,6 +122,7 @@ DEFAULT_CONFIG = {
                     "name": "Site Patrimonial Remarquable (SPR)",
                     "type": "api_adp_dynamic",
                     "nomenclature": "adp_spr",
+                    "source": "Atlas des patrimoines",
                     "conn": {
                         "category_filter": [
                             "Site Patrimonial Remarquable",
@@ -131,6 +139,7 @@ DEFAULT_CONFIG = {
                     "name": "Zone de présomption de prescription archéologique (ZPPA)",
                     "type": "api_adp_dynamic",
                     "nomenclature": "adp_zppa",
+                    "source": "Atlas des patrimoines",
                     "conn": {
                         "category_filter": [
                             "Zone de présomption de prescription archéologique"
@@ -145,6 +154,7 @@ DEFAULT_CONFIG = {
                     "name": "Tourisme - Grandes Randonnées (GR)",
                     "type": "api_arcgis",
                     "nomenclature": "ffr_gr",
+                    "source": "FFRandonnée",
                     "conn": {
                         "url": "https://services5.arcgis.com/c1QgYL9mDxHt7MzO/ArcGIS/rest/services/PRO_ME_ITINERAIRES_MonGR/FeatureServer/0",
                         "where": "Type_Iti=1",
@@ -158,6 +168,7 @@ DEFAULT_CONFIG = {
                     "name": "Tourisme - Grandes Randonnées de Pays (GRP)",
                     "type": "api_arcgis",
                     "nomenclature": "ffr_grp",
+                    "source": "FFRandonnée",
                     "conn": {
                         "url": "https://services5.arcgis.com/c1QgYL9mDxHt7MzO/ArcGIS/rest/services/PRO_ME_ITINERAIRES_MonGR/FeatureServer/0",
                         "where": "Type_Iti=2",
@@ -174,6 +185,7 @@ DEFAULT_CONFIG = {
                     "name": "Éolien - Mâts (Géorisques)",
                     "type": "wfs",
                     "nomenclature": "georisques_eolien_mat",
+                    "source": "Géorisques",
                     "conn": {
                         "base_url": "https://georisques.gouv.fr/services",
                         "typename": "ms:eolienne_wfs",
@@ -188,6 +200,7 @@ DEFAULT_CONFIG = {
                     "name": "Éolien - Parcs (Géorisques)",
                     "type": "wfs",
                     "nomenclature": "georisques_eolien_parc",
+                    "source": "Géorisques",
                     "conn": {
                         "base_url": "https://georisques.gouv.fr/services",
                         "typename": "ms:parc_wfs",
@@ -202,6 +215,7 @@ DEFAULT_CONFIG = {
                     "name": "Éolien - Postes de livraison (Géorisques)",
                     "type": "wfs",
                     "nomenclature": "georisques_eolien_poste",
+                    "source": "Géorisques",
                     "conn": {
                         "base_url": "https://georisques.gouv.fr/services",
                         "typename": "ms:poste_livraison_wfs",
@@ -218,6 +232,7 @@ DEFAULT_CONFIG = {
                     "name": "Tourisme - Points d'intérêt",
                     "type": "api_datatourisme",
                     "nomenclature": "dt_tourisme",
+                    "source": "DATAtourisme",
                     "conn": {
                         "base_url": "https://api.datatourisme.fr/v1/catalog",
                         "api_key_var": "data_tourisme",
@@ -232,6 +247,7 @@ DEFAULT_CONFIG = {
                     "name": "Altimétrie MNT 5m (RGE Alti)",
                     "type": "raster_ign",
                     "nomenclature": "ign_rgealti_5m",
+                    "source": "IGN",
                     "conn": {
                         "wms_url": "https://data.geopf.fr/wms-r",
                         "layer": "ELEVATION.ELEVATIONGRIDCOVERAGE.HIGHRES",
@@ -258,6 +274,7 @@ DEFAULT_CONFIG = {
                     "name": "Bâti",
                     "type": "wfs",
                     "nomenclature": "bdtopo_bati",
+                    "source": "IGN",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows",
                         "typename": "BDTOPO_V3:batiment",
@@ -271,6 +288,7 @@ DEFAULT_CONFIG = {
                     "name": "Routes",
                     "type": "wfs",
                     "nomenclature": "bdtopo_route",
+                    "source": "IGN",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows",
                         "typename": "BDTOPO_V3:troncon_de_route",
@@ -286,6 +304,7 @@ DEFAULT_CONFIG = {
                     "name": "Tourisme - Randonnée pédestre",
                     "type": "wfs",
                     "nomenclature": "itineraires_randonnees",
+                    "source": "IGN",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows",
                         "typename": "BDTOPO_V3:itineraire_autre",
@@ -299,6 +318,7 @@ DEFAULT_CONFIG = {
                     "name": "Végétation",
                     "type": "wfs",
                     "nomenclature": "bdtopo_vegetation",
+                    "source": "IGN",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows",
                         "typename": "BDTOPO_V3:zone_de_vegetation",
@@ -316,6 +336,7 @@ DEFAULT_CONFIG = {
                     "name": "Véloroutes Voies Vertes",
                     "type": "postgis",
                     "nomenclature": "on3v_vv",
+                    "source": "ON3V",
                     "conn": {
                         "service": "referentiels",
                         "schema": "on3v",
@@ -333,6 +354,7 @@ DEFAULT_CONFIG = {
                     "name": "Plans d'eau",
                     "type": "postgis",
                     "nomenclature": "bdtopage_plan_deau",
+                    "source": "Sandre",
                     "conn": {
                         "service": "referentiels",
                         "schema": "sandre",
@@ -347,6 +369,7 @@ DEFAULT_CONFIG = {
                     "name": "Tronçons cours d'eau",
                     "type": "postgis",
                     "nomenclature": "bdtopage_troncon",
+                    "source": "Sandre",
                     "conn": {
                         "service": "referentiels",
                         "schema": "sandre",
@@ -363,6 +386,7 @@ DEFAULT_CONFIG = {
                     "name": "Réseau ferré",
                     "type": "postgis",
                     "nomenclature": "sncf_reseau_ferre",
+                    "source": "SNCF",
                     "conn": {
                         "service": "referentiels",
                         "schema": "sncf",
@@ -387,6 +411,7 @@ DEFAULT_CONFIG = {
                     "name": "Captages eau potable (Atlasanté)",
                     "type": "api_geojson",
                     "nomenclature": "atlasante_captages",
+                    "source": "Atlasanté",
                     "conn": {
                         "url": "https://catalogue.atlasante.fr/api/data/4d28cca8-fa80-49d7-bee2-8a2326b86f29?srs=EPSG:4326",
                         "login_url": "https://cas.atlasante.fr/login",
@@ -399,6 +424,7 @@ DEFAULT_CONFIG = {
                     "name": "Périmètres de Protection Eloignée (PPE) (Atlasanté)",
                     "type": "api_geojson",
                     "nomenclature": "atlasante_captages_ppe",
+                    "source": "Atlasanté",
                     "conn": {
                         "url": "https://catalogue.atlasante.fr/api/data/ce42e88d-3bff-4807-95e6-1a6b626afd37?srs=EPSG:4326",
                         "login_url": "https://cas.atlasante.fr/login",
@@ -411,6 +437,7 @@ DEFAULT_CONFIG = {
                     "name": "Périmètres de Protection Rapprochée (PPR) (Atlasanté)",
                     "type": "api_geojson",
                     "nomenclature": "atlasante_captages_ppr",
+                    "source": "Atlasanté",
                     "conn": {
                         "url": "https://catalogue.atlasante.fr/api/data/141fb799-1561-4e58-97c6-3b081bd23e0f?srs=EPSG:4326",
                         "login_url": "https://cas.atlasante.fr/login",
@@ -425,6 +452,7 @@ DEFAULT_CONFIG = {
                     "name": "Enedis - Ligne aérienne BT",
                     "type": "postgis",
                     "nomenclature": "enedis_ligne_aerienne_bt",
+                    "source": "Enedis",
                     "conn": {
                         "service": "referentiels",
                         "schema": "enedis",
@@ -439,6 +467,7 @@ DEFAULT_CONFIG = {
                     "name": "Enedis - Ligne aérienne HTA",
                     "type": "postgis",
                     "nomenclature": "enedis_ligne_aerienne_hta",
+                    "source": "Enedis",
                     "conn": {
                         "service": "referentiels",
                         "schema": "enedis",
@@ -453,6 +482,7 @@ DEFAULT_CONFIG = {
                     "name": "Enedis - Ligne souterraine BTA",
                     "type": "postgis",
                     "nomenclature": "enedis_ligne_souterraine_bta",
+                    "source": "Enedis",
                     "conn": {
                         "service": "referentiels",
                         "schema": "enedis",
@@ -467,6 +497,7 @@ DEFAULT_CONFIG = {
                     "name": "Enedis - Ligne souterraine HTA",
                     "type": "postgis",
                     "nomenclature": "enedis_ligne_souterraine_hta",
+                    "source": "Enedis",
                     "conn": {
                         "service": "referentiels",
                         "schema": "enedis",
@@ -483,6 +514,7 @@ DEFAULT_CONFIG = {
                     "name": "Aléa feu de forêt et obligation légale de débroussaillement",
                     "type": "postgis",
                     "nomenclature": "georisques_old",
+                    "source": "Géorisques",
                     "conn": {
                         "service": "referentiels",
                         "schema": "georisques",
@@ -497,6 +529,7 @@ DEFAULT_CONFIG = {
                     "name": "Aléa remontées de nappes",
                     "type": "postgis",
                     "nomenclature": "georisques_alea_nappes",
+                    "source": "Géorisques",
                     "conn": {
                         "service": "referentiels",
                         "schema": "georisques",
@@ -511,6 +544,7 @@ DEFAULT_CONFIG = {
                     "name": "Aléas mouvement de terrain",
                     "type": "postgis",
                     "nomenclature": "georisques_alea_mvt_terrain",
+                    "source": "Géorisques",
                     "conn": {
                         "service": "referentiels",
                         "schema": "georisques",
@@ -525,6 +559,7 @@ DEFAULT_CONFIG = {
                     "name": "Aléas retrait et gonflement des argiles",
                     "type": "postgis",
                     "nomenclature": "georisques_alea_argiles",
+                    "source": "Géorisques",
                     "conn": {
                         "service": "referentiels",
                         "schema": "georisques",
@@ -539,6 +574,7 @@ DEFAULT_CONFIG = {
                     "name": "Site industriel (CASIAS / ICP)",
                     "type": "postgis",
                     "nomenclature": "georisques_casias",
+                    "source": "Géorisques",
                     "conn": {
                         "service": "referentiels",
                         "schema": "georisques",
@@ -553,6 +589,7 @@ DEFAULT_CONFIG = {
                     "name": "Site industriel (ICPE)",
                     "type": "postgis",
                     "nomenclature": "georisques_icpe",
+                    "source": "Géorisques",
                     "conn": {
                         "service": "referentiels",
                         "schema": "georisques",
@@ -569,6 +606,7 @@ DEFAULT_CONFIG = {
                     "name": "GRDF - Réseau de distribution gaz",
                     "type": "api_geojson",
                     "nomenclature": "grdf_reseau_gaz",
+                    "source": "GRDF",
                     "conn": {
                         "url": "https://opendata.grdf.fr/api/explore/v2.1/catalog/datasets/cartographie-du-reseau-grdf-en-service/exports/geojson",
                         "ods_where_geo_field": "geo_shape"
@@ -582,6 +620,7 @@ DEFAULT_CONFIG = {
                     "name": "Bassins versants",
                     "type": "postgis",
                     "nomenclature": "bdtopo_bassin_versant",
+                    "source": "IGN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "ign",
@@ -596,6 +635,7 @@ DEFAULT_CONFIG = {
                     "name": "Sylviculture",
                     "type": "postgis",
                     "nomenclature": "bdforet_sylviculture",
+                    "source": "IGN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "ign",
@@ -610,6 +650,7 @@ DEFAULT_CONFIG = {
                     "name": "Terre à usage agricole",
                     "type": "postgis",
                     "nomenclature": "ign_rpg_agricole",
+                    "source": "IGN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "ign",
@@ -626,6 +667,7 @@ DEFAULT_CONFIG = {
                     "name": "PLU – Prescriptions linéaires",
                     "type": "wfs",
                     "nomenclature": "ign_prescription_lineaire",
+                    "source": "Géoportail de l'urbanisme",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows?VERSION=2.0.0",
                         "typename": "wfs_du:prescription_lin"
@@ -637,6 +679,7 @@ DEFAULT_CONFIG = {
                     "name": "PLU – Prescriptions ponctuelles",
                     "type": "wfs",
                     "nomenclature": "ign_prescription_ponctuel",
+                    "source": "Géoportail de l'urbanisme",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows?VERSION=2.0.0",
                         "typename": "wfs_du:prescription_pct"
@@ -648,6 +691,7 @@ DEFAULT_CONFIG = {
                     "name": "PLU – Prescriptions surfaciques",
                     "type": "wfs",
                     "nomenclature": "ign_prescription_surfacique",
+                    "source": "Géoportail de l'urbanisme",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows?VERSION=2.0.0",
                         "typename": "wfs_du:prescription_surf"
@@ -659,6 +703,7 @@ DEFAULT_CONFIG = {
                     "name": "PLU – Zonages",
                     "type": "wfs",
                     "nomenclature": "ign_zonages_urbanisme",
+                    "source": "Géoportail de l'urbanisme",
                     "conn": {
                         "base_url": "https://data.geopf.fr/wfs/ows?VERSION=2.0.0",
                         "typename": "wfs_du:zone_urba"
@@ -672,6 +717,7 @@ DEFAULT_CONFIG = {
                     "name": "Pédologie",
                     "type": "postgis",
                     "nomenclature": "inra_pedologie",
+                    "source": "INRAE",
                     "conn": {
                         "service": "referentiels",
                         "schema": "etat",
@@ -689,6 +735,7 @@ DEFAULT_CONFIG = {
                     "name": "Communication radio-électriques",
                     "type": "postgis",
                     "nomenclature": "fh_reseau_hertzien",
+                    "source": "lafibre.info",
                     "conn": {
                         "service": "referentiels",
                         "schema": "fh_lafibre",
@@ -705,6 +752,7 @@ DEFAULT_CONFIG = {
                     "name": "ONF - Forêts Publiques",
                     "type": "postgis",
                     "nomenclature": "onf_forets_publiques",
+                    "source": "ONF",
                     "conn": {
                         "service": "referentiels",
                         "schema": "onf",
@@ -721,6 +769,7 @@ DEFAULT_CONFIG = {
                     "name": "RTE - Lignes aériennes",
                     "type": "wfs",
                     "nomenclature": "rte_ligne_aerienne",
+                    "source": "RTE",
                     "conn": {
                         "base_url": "https://ogc.geo-ide.developpement-durable.gouv.fr/wxs?map=/opt/data/stack/mapfiles/1.4/org_37992/67a174b6-b49a-4aa3-8f1b-07a92c82b911.internet.map&VERSION=2.0.0",
                         "typename": "ms:N_RESEAU_ELECTRIQUE_AERIEN_L_027",
@@ -733,6 +782,7 @@ DEFAULT_CONFIG = {
                     "name": "RTE - Lignes souterraines",
                     "type": "wfs",
                     "nomenclature": "rte_ligne_souterraine",
+                    "source": "RTE",
                     "conn": {
                         "base_url": "https://ogc.geo-ide.developpement-durable.gouv.fr/wxs?map=/opt/data/stack/mapfiles/1.4/org_37970/d0c8ee1d-dcaa-4acb-a584-845b2910edd3.internet.map&VERSION=2.0.0",
                         "typename": "ms:L_RESEAU_ELECTRIQUE_SOUTERRAIN_RTE",
@@ -747,6 +797,7 @@ DEFAULT_CONFIG = {
                     "name": "Masses d'eau souterraines",
                     "type": "wfs",
                     "nomenclature": "brgm_masse_deau_souterraine",
+                    "source": "BRGM",
                     "conn": {
                         "base_url": "https://services.sandre.eaufrance.fr/geo/MasseDEau_VRAP2022",
                         "typename": "sa:MasseDEauSouterraine_VRAP2022",
@@ -760,6 +811,7 @@ DEFAULT_CONFIG = {
                     "name": "SAGE",
                     "type": "wfs",
                     "nomenclature": "sage_perimetre",
+                    "source": "Sandre",
                     "conn": {
                         "base_url": "https://services.sandre.eaufrance.fr/geo/zpl",
                         "typename": "Sage",
@@ -782,6 +834,7 @@ DEFAULT_CONFIG = {
                     "name": "INPN - Parcs Naturels Nationaux",
                     "type": "postgis",
                     "nomenclature": "inpn_pn",
+                    "source": "INPN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "inpn",
@@ -797,6 +850,7 @@ DEFAULT_CONFIG = {
                     "name": "INPN - Parcs Naturels Régionaux",
                     "type": "postgis",
                     "nomenclature": "inpn_pnr",
+                    "source": "INPN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "inpn",
@@ -812,6 +866,7 @@ DEFAULT_CONFIG = {
                     "name": "INPN - Réserves Naturelles Nationales",
                     "type": "postgis",
                     "nomenclature": "inpn_rnn",
+                    "source": "INPN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "inpn",
@@ -827,6 +882,7 @@ DEFAULT_CONFIG = {
                     "name": "INPN - Réserves Naturelles Régionales",
                     "type": "postgis",
                     "nomenclature": "inpn_rnr",
+                    "source": "INPN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "inpn",
@@ -842,6 +898,7 @@ DEFAULT_CONFIG = {
                     "name": "INPN - ZNIEFF de type 1",
                     "type": "postgis",
                     "nomenclature": "inpn_znieff1",
+                    "source": "INPN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "inpn",
@@ -857,6 +914,7 @@ DEFAULT_CONFIG = {
                     "name": "INPN - ZNIEFF de type 2",
                     "type": "postgis",
                     "nomenclature": "inpn_znieff2",
+                    "source": "INPN",
                     "conn": {
                         "service": "referentiels",
                         "schema": "inpn",

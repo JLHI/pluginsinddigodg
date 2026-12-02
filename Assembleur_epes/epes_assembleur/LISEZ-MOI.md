@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.15)
+# EPES – Création de projet de mission (prototype 0.6.16)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,19 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.16 – Code séparable de GEORAMA (dépôt Forgejo) (02/12/2026)
+
+- Le code (plugin, outils, configuration des volets) peut être rangé dans un dépôt (Forgejo) hors de
+  `PROJET QGIS EPES` ; les fichiers partagés restent sur GEORAMA.
+- **`chemins.json`** (racine du dépôt, versionné) : `racine_georama` (dossier PROJET QGIS EPES) et noms des
+  sous-dossiers. **`chemins.local.json`** (même endroit, non versionné) : valeurs propres à un poste, par exemple
+  quand le SharePoint est synchronisé ailleurs que dans `C:\1drv`. Ordre de recherche : variable `EPES_RACINE`,
+  `chemins.local.json`, dossier parent du code (organisation actuelle), `chemins.json`.
+  Contrôle : `python outils/chaine.py --chemins`.
+- Fenêtre « Publier les modèles » : bouton **« Emplacement du code… »** pour choisir `outils/chaine.py` du dépôt
+  (mémorisé sur le poste) ; sans choix, la chaîne est cherchée comme avant dans `PROJET QGIS EPES/6-CODE/outils`.
+- Les postes des consultants ne sont pas concernés : le plugin lit toujours les modèles dans `9-PUBLICATION`.
 
 ## 0.6.15 – Données triées par source ; QGIS 3.44 (02/12/2026)
 

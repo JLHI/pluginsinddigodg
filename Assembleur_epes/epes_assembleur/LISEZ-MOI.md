@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.17)
+# EPES – Création de projet de mission (prototype 0.6.18)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,17 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.18 – Intégration à PluginsInddigoDG (02/12/2026)
+
+- Dans PluginsInddigoDG (dossier `Assembleur_epes`) : boîte à outils de traitements › PluginsInddigoDG ›
+  **Outils › « Assembleur EPES »** ouvre cette fenêtre (aucun calcul dans la boîte à outils) ; le menu
+  Extensions › EPES et la barre d'outils EPES sont chargés par PluginsInddigoDG. Une seule fenêtre, non modale.
+  Lanceur : `lanceurs/assembleur_epes.py` de PluginsInddigoDG.
+- « Publier les modèles » : sans choix mémorisé, la chaîne est cherchée d'abord à côté du plugin
+  (`<dépôt>/outils/chaine.py`), puis dans `PROJET QGIS EPES/6-CODE/outils`.
+- Plugin `epes_assembleur` installé séparément : à désinstaller quand PluginsInddigoDG le contient (sinon deux
+  menus EPES ; la boîte à outils ouvre alors la fenêtre du plugin séparé).
 
 ## 0.6.17 – Deux emplacements GEORAMA (02/12/2026)
 

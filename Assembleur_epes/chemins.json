@@ -1,0 +1,17 @@
+{
+  "_lisez_moi": "Chemins de l'outil EPES (lus par outils/epes_chemins.py). racine_georama = dossier « PROJET QGIS EPES » synchronisé depuis le SharePoint GEORAMA : un chemin ou une liste de chemins, le premier qui existe est retenu (le SharePoint est synchronisé dans C:/1drv/INDDIGO/… ou C:/INDDIGO/… selon les postes) ; dossiers = noms des sous-dossiers (relatifs à racine_georama, ou chemins absolus). Ne pas modifier ce fichier pour un seul poste : créer à côté un fichier chemins.local.json (non versionné) avec les seules valeurs qui changent, ex. {\"racine_georama\": \"D:/SharePoint/GEORAMA/02-DEVELOPPEMENT/PROJET QGIS EPES\"}. Contrôle : python outils/chaine.py --chemins.",
+  "racine_georama": [
+    "C:/1drv/INDDIGO/GEOMATIQUE - GEORAMA/02-DEVELOPPEMENT/PROJET QGIS EPES",
+    "C:/INDDIGO/GEOMATIQUE - GEORAMA/02-DEVELOPPEMENT/PROJET QGIS EPES"
+  ],
+  "dossiers": {
+    "saisie": "0-SAISIE",
+    "bibliotheque": "2-BIBLIOTHEQUE",
+    "registre": "3-REGISTRE",
+    "modeles_conception": "4-MODELES DE CONCEPTION",
+    "distribution": "7-DISTRIBUTION",
+    "documentation": "8-DOCUMENTATION",
+    "publication": "9-PUBLICATION",
+    "rapport_controle": "RAPPORT_CONTROLE.md"
+  }
+}

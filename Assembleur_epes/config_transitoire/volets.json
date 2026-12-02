@@ -1,0 +1,52 @@
+[
+ {
+  "volet": "paysage_eolien_ei",
+  "libelle": "Paysage éolien – Nouvelle charte",
+  "segment": "Paysage",
+  "produit": "Eolien",
+  "modele_conception": "4-MODELES DE CONCEPTION/8-PROJETS QGIS/3_Etat_Initial/Paysage/_MODELE_ei_paysage_eolien.qgz",
+  "version_catalogue": "Nouvelle charte",
+  "dossier_modele": "8-PROJETS QGIS/3_Etat_Initial/Paysage",
+  "fichiers_initiaux": [
+   {
+    "modele": "donnees/paysage_travail_vide.gpkg",
+    "cible": "4-DATA VECTEUR/Paysage/couche de travail/paysage_travail.gpkg"
+   }
+  ],
+  "chapitre": "03 - État initial",
+  "nom_projet": "_{code_mission}_ei_paysage.qgz"
+ },
+ {
+  "volet": "eie_eolien_ei",
+  "segment": "EIE",
+  "produit": "Eolien",
+  "chapitre": "03 - État initial",
+  "modele_conception": "4-MODELES DE CONCEPTION/8-PROJETS QGIS/3_Etat_Initial/MP-MH/_MODELE_ei_eie_eolien.qgz",
+  "dossier_modele": "8-PROJETS QGIS/3_Etat_Initial/MP-MH",
+  "nom_projet": "_{code_mission}_ei_eie_eolien.qgz"
+ },
+ {
+  "volet": "eie_pv_ei",
+  "segment": "EIE",
+  "produit": "PV",
+  "chapitre": "03 - État initial",
+  "modele_conception": "4-MODELES DE CONCEPTION/8-PROJETS QGIS/3_Etat_Initial/MP-MH/_MODELE_ei_eie_pv.qgz",
+  "dossier_modele": "8-PROJETS QGIS/3_Etat_Initial/MP-MH",
+  "nom_projet": "_{code_mission}_ei_eie_pv.qgz"
+ },
+ {
+  "volet": "paysage_pv_ei",
+  "segment": "Paysage",
+  "produit": "PV",
+  "chapitre": "03 - État initial",
+  "modele_conception": "4-MODELES DE CONCEPTION/8-PROJETS QGIS/3_Etat_Initial/Paysage/_MODELE_ei_paysage_pv.qgz",
+  "dossier_modele": "8-PROJETS QGIS/3_Etat_Initial/Paysage",
+  "nom_projet": "_{code_mission}_ei_paysage_pv.qgz",
+  "fichiers_initiaux": [
+   {
+    "modele": "donnees/paysage_travail_vide.gpkg",
+    "cible": "4-DATA VECTEUR/Paysage/couche de travail/paysage_travail.gpkg"
+   }
+  ]
+ }
+]

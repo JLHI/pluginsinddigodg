@@ -83,6 +83,15 @@ class PluginsInddigoDGPlugin(object):
             self.iface.addPluginToMenu(MENU, self.flux_action)
             self.iface.addToolBarIcon(self.flux_action)
 
+        # Assembleur EPES : menu Extensions › EPES et barre d'outils EPES (même fenêtre que l'entrée
+        # « Outils › Assembleur EPES » de la boîte à outils)
+        try:
+            from .lanceurs import assembleur_epes
+            assembleur_epes.charger(self.iface)
+        except Exception as e:
+            from qgis.core import QgsMessageLog, Qgis
+            QgsMessageLog.logMessage("Assembleur EPES non chargé : %s" % e, "PluginsInddigoDG", Qgis.Warning)
+
     def run_flux_dialog(self):
         from .flux_insee.modelisation_flux_dialog import FluxDialog
         if self.flux_dialog is None:
@@ -92,6 +101,11 @@ class PluginsInddigoDGPlugin(object):
         self.flux_dialog.activateWindow()
 
     def unload(self):
+        try:
+            from .lanceurs import assembleur_epes
+            assembleur_epes.decharger()
+        except Exception:
+            pass
         if self.provider is not None:
             QgsApplication.processingRegistry().removeProvider(self.provider)
             self.provider = None

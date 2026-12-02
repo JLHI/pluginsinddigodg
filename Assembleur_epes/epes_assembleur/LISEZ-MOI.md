@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.14)
+# EPES – Création de projet de mission (prototype 0.6.15)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,13 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.15 – Données triées par source ; QGIS 3.44 (02/12/2026)
+
+- Onglet Données : liste triée par source puis par nom (ordre alphabétique sans tenir compte des accents) ; les
+  données cochées restent en tête, triées de la même façon.
+- **Version de QGIS** : le plugin est destiné à fonctionner en **QGIS 3.44** (version cible des postes). Les
+  développements et tests ont été faits en QGIS 3.28 : compatibilité 3.44 à vérifier. `qgisMinimumVersion` = 3.28.
 
 ## 0.6.14 – Source non répétée dans l'onglet Données (02/12/2026)
 

@@ -13,6 +13,7 @@ from qgis.PyQt.QtWidgets import (
     QProgressBar, QPushButton, QScrollArea, QSplitter, QTabWidget, QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 from qgis.core import (
+    QgsNullSymbolRenderer, QgsVectorFileWriter, QgsLayoutItemLegend,
     QgsApplication, QgsCoordinateReferenceSystem, QgsCoordinateTransform, QgsExpressionContextUtils, QgsProject,
     QgsProviderRegistry, QgsRasterLayer, QgsRectangle, QgsVectorLayer, QgsWkbTypes,
 )
@@ -33,10 +34,12 @@ ZIP_PAR_DEFAUT = os.path.join("4-DATA VECTEUR", "Projet", "zip.shp")
 A_LA_CARTE = "__a_la_carte__"
 A_LA_DONNEE = "__a_la_donnee__"
 NOTE_CREATION = "Le projet ouvert sera fermé (non enregistré) ; un projet existant n'est jamais écrasé."
-NOTE_DONNEES = ("Aucun projet n'est créé ni fermé : les données cochées sont téléchargées puis affichées dans le "
-                "projet en cours.")
+NOTE_DONNEES = ("Aucun projet n'est créé ni fermé : « Ajouter au projet en cours » télécharge les données cochées et les "
+                "affiche avec leur style ; « Télécharger seulement » les range dans la mission sans les afficher.")
 NOTE_CARTE = "Les cartes cochées sont ajoutées au projet en cours : rien n'est retiré ni enregistré automatiquement."
 GROUPE_DONNEES = "Données téléchargées (EPES)"   # 0.6.9 : téléchargement des données cochées seulement (ni projet, ni carte, ni style)
+NOM_EMPRISE_VUE = "Emprise de la carte QGIS"   # 0.6.13 : « À la carte » sur la vue, à la place de la ZIP
+COUCHE_EMPRISE_VUE = "emprise_carte_qgis"
 ORDRE_STYLES = ("eie_eolien_ei", "eie_pv_ei", "paysage_eolien_ei", "paysage_pv_ei")   # 0.6.13 : style d'une donnée
 VUE_LARGE_KM = 100.0     # 0.6.11 : au-delà (largeur ou hauteur de la vue + marge), confirmation demandée
 L93 = QgsCoordinateReferenceSystem("EPSG:2154")
@@ -258,7 +261,7 @@ class DialogueGeneration(QDialog):
         self.bt_relancer.setToolTip("Relancer les téléchargements manquants : télécharge seulement les données cochées "
                                     "encore absentes (ou en échec), sans créer de projet. Les données présentes ne sont "
                                     "pas écrasées.")
-        self.bt_relancer.clicked.connect(self.telecharger_seulement)
+        self.bt_relancer.clicked.connect(lambda: self.telecharger_seulement())
         bb.addButton(self.bt_relancer, QDialogButtonBox.ActionRole)
         self.bt_go = QPushButton("Créer le projet")
         self.bt_go.setDefault(True)
@@ -735,18 +738,26 @@ class DialogueGeneration(QDialog):
         self.fw_zip.setEnabled(libre and not vue)
         self.rb_zip.setEnabled(libre)
         self.rb_vue.setEnabled(libre and self.canevas is not None)
-        self.bt_go.setText("Ajouter au projet en cours" if carte else "Créer le projet")
-        self.bt_go.setEnabled(libre and not seul and not vue)
-        self.bt_go.setToolTip("La création de projet et l'ajout de cartes demandent la ZIP : choisissez « Fichier ZIP » "
-                              "dans « Entrée »." if vue and not seul else "")
-        self.bt_go.setDefault(not seul)
+        # 0.6.13 : « À la carte » et « À la donnée » ajoutent au projet en cours, sur la ZIP ou la vue de la carte ;
+        # la création d'un projet de modèle demande la ZIP ; « Télécharger seulement » n'a pas de sens « À la carte »
+        self.bt_go.setText("Ajouter au projet en cours" if (carte or seul) else "Créer le projet")
+        self.bt_go.setEnabled(libre and (carte or seul or not vue))
+        self.bt_go.setToolTip(
+            "Télécharge les données cochées absentes de la mission, puis les affiche dans le projet en cours avec leur "
+            "style (style du modèle EPES qui utilise la donnée)." if seul else
+            "La création d'un projet de modèle demande la ZIP : choisissez « Fichier ZIP » dans « Entrée », ou "
+            "« À la carte » pour ajouter des cartes sur la vue de la carte." if vue and not carte else "")
+        self.bt_go.setDefault(True)
         self.bt_donnees_cartes.setEnabled(not seul)
         self.lb_note.setText(NOTE_DONNEES if seul else NOTE_CARTE if carte else NOTE_CREATION)
-        self.bt_relancer.setDefault(seul)
-        self.bt_relancer.setText("Télécharger les données" if seul else "Télécharger seulement")
+        self.bt_relancer.setDefault(False)
+        self.bt_relancer.setText("Télécharger seulement")
+        self.bt_relancer.setEnabled(libre and not carte)
         self.bt_relancer.setToolTip(
-            "Télécharge les données cochées dans l'onglet « Données » sur la ZIP (ou la vue de la carte) + le "
-            "périmètre saisi, dans le dossier de la mission, sans créer de projet. Les données présentes ne sont pas écrasées." if seul else
+            "« À la carte » : les cartes sont ajoutées au projet en cours avec leurs données (bouton « Ajouter au "
+            "projet en cours »)." if carte else
+            "Télécharge les données cochées dans le dossier de la mission, sans les afficher ni créer de projet. Les "
+            "données présentes ne sont pas écrasées." if seul else
             "Relancer les téléchargements manquants : télécharge seulement les données cochées encore absentes (ou en "
             "échec), sans créer de projet. Les données présentes ne sont pas écrasées.")
 
@@ -986,7 +997,7 @@ class DialogueGeneration(QDialog):
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
                 it.setCheckState(Qt.Unchecked)
             elif present and self._a_la_donnee():
-                it.setText(base + "   (déjà présente : affichée sans nouveau téléchargement)")
+                it.setText(base + "   (déjà présente : pas de nouveau téléchargement)")
                 it.setFlags(fl | Qt.ItemIsUserCheckable)
             elif present:
                 it.setText(base + "   (déjà présente, conservée)")
@@ -1072,6 +1083,56 @@ class DialogueGeneration(QDialog):
                                                  ("%g" % km).replace(".", ","),
                                                  r.xMinimum(), r.xMaximum(), r.yMinimum(), r.yMaximum()))
         return couche, None
+
+    def _enregistrer_emprise_vue(self, couche, racine):
+        """Copie du rectangle de la vue dans <mission>/4-DATA VECTEUR/Projet/emprise_carte_qgis_<date>.gpkg."""
+        d = os.path.join(racine, "4-DATA VECTEUR", "Projet")
+        chemin = os.path.join(d, "%s_%s.gpkg" % (COUCHE_EMPRISE_VUE, time.strftime("%Y%m%d_%H%M%S")))
+        try:
+            os.makedirs(d, exist_ok=True)
+            opts = QgsVectorFileWriter.SaveVectorOptions()
+            opts.driverName, opts.layerName = "GPKG", COUCHE_EMPRISE_VUE
+            res = QgsVectorFileWriter.writeAsVectorFormatV3(couche, chemin, QgsProject.instance().transformContext(), opts)
+            if res[0] != QgsVectorFileWriter.NoError:
+                raise RuntimeError(res[1])
+        except Exception as e:
+            return None, "Emprise de la vue non enregistrée dans la mission : %s" % e
+        lyr = QgsVectorLayer(chemin + "|layername=" + COUCHE_EMPRISE_VUE, NOM_EMPRISE_VUE, "ogr")
+        if not lyr.isValid():
+            return None, "Emprise de la vue illisible : %s" % chemin
+        self.msg_emprise_fichier = "Emprise de la vue enregistrée : %s" % chemin
+        return lyr, None
+
+    def _masquer_emprise_vue(self, prj, source, km, mises_en_page_avant):
+        """« À la carte » sur la vue (0.6.13) : la couche tenant lieu de ZIP est renommée, sans symbole ni étiquette,
+        retirée des légendes ; les mises en page ajoutées sont cadrées sur elle (variables de mise en page
+        @lyr_zip et @epes_tampon_km, qui priment sur celles du projet). L'AEPE, si elle est dessinée, reste prioritaire."""
+        couches = [l for l in prj.mapLayers().values() if l.source() == source]
+        for l in couches:
+            l.setName(NOM_EMPRISE_VUE)
+            l.setRenderer(QgsNullSymbolRenderer())
+            l.setLabelsEnabled(False)
+            l.triggerRepaint()
+        if not couches:
+            return
+        ids = {l.id() for l in couches}
+        nouvelles = [m for m in prj.layoutManager().layouts() if m.name() not in mises_en_page_avant]
+        for m in prj.layoutManager().layouts():
+            for it in m.items():
+                if isinstance(it, QgsLayoutItemLegend) and not it.autoUpdateModel():
+                    racine_l = it.model().rootGroup()
+                    for n in [n for n in racine_l.findLayers() if n.layerId() in ids]:
+                        n.parent().removeChildNode(n)
+                    it.updateLegend()
+        for m in nouvelles:
+            QgsExpressionContextUtils.setLayoutVariable(m, "lyr_zip", couches[0].id())
+            QgsExpressionContextUtils.setLayoutVariable(m, "epes_tampon_km", str(km))
+            m.refresh()
+        sc = QgsExpressionContextUtils.projectScope(prj)
+        if str(sc.variable("epes_zip_source") or "") == source:    # projet vide au départ : variables du projet aussi
+            QgsExpressionContextUtils.setProjectVariable(prj, "lyr_zip", couches[0].id())
+        self.log("%s : couche sans symbole, retirée des légendes ; %d mise(s) en page cadrée(s) sur la vue + %s km "
+                 "(sauf AEPE dessinée)." % (NOM_EMPRISE_VUE, len(nouvelles), ("%g" % km).replace(".", ",")))
 
     def _index_styles(self):
         """{nom de fichier en minuscules: [(dossier du modèle, couche de couches.json)]} dans l'ordre ORDRE_STYLES."""
@@ -1508,7 +1569,11 @@ class DialogueGeneration(QDialog):
             extracteur()
         return True
 
-    def telecharger_seulement(self):
+    def telecharger_seulement(self, afficher=False):
+        """Téléchargement sans création de projet. afficher (« À la donnée › Ajouter au projet en cours ») : données
+        cochées affichées ensuite dans le projet en cours, avec le style du modèle (0.6.13)."""
+        if self.cb_modele.currentData() == A_LA_CARTE:
+            return self._erreur("« À la carte » : utilisez « Ajouter au projet en cours ».")
         if self._a_la_donnee() and not any(self.lst_sources.item(i).checkState() == Qt.Checked
                                            for i in range(self.lst_sources.count())):
             return self._erreur("« À la donnée » : cochez au moins une donnée dans l'onglet « Données ».")
@@ -1516,7 +1581,7 @@ class DialogueGeneration(QDialog):
         if not entree:
             return False
         zip_l, km, racine = entree
-        self.mode = "donnee" if self._a_la_donnee() else "telechargement"
+        self.mode = "donnee" if (self._a_la_donnee() and afficher) else "telechargement"
         self.journal.clear()
         if self._entree_vue():
             self.log(getattr(self, "msg_emprise", ""))
@@ -1535,13 +1600,13 @@ class DialogueGeneration(QDialog):
                                        "À la donnée" if self.sans_plafond else "Relance")
 
     def generer(self):
-        if self._a_la_donnee():          # « À la donnée » : pas de projet, téléchargement seul
-            return self.telecharger_seulement()
-        if self._entree_vue():           # 0.6.11 : la ZIP reste nécessaire pour créer un projet ou ajouter des cartes
-            return self._erreur("La création de projet et l'ajout de cartes demandent la ZIP (affichée sur les cartes, "
-                                "elle sert aussi aux emprises et aux calculs) : choisissez « Fichier ZIP » dans « Entrée ».\n\n"
-                                "L'emprise de la carte QGIS sert aux téléchargements seuls (« À la donnée » ou "
-                                "« Télécharger seulement »).")
+        if self._a_la_donnee():          # « À la donnée » : pas de projet ; données affichées dans le projet en cours
+            return self.telecharger_seulement(afficher=True)
+        vue = self._entree_vue()
+        if vue and self.cb_modele.currentData() != A_LA_CARTE:
+            return self._erreur("La création d'un projet de modèle demande la ZIP (affichée sur les cartes, elle sert "
+                                "aussi aux emprises et aux calculs) : choisissez « Fichier ZIP » dans « Entrée ».\n\n"
+                                "La vue de la carte QGIS sert à « À la carte » et « À la donnée ».")
         entree = self._verifier_entree()
         if not entree:
             return False
@@ -1571,12 +1636,19 @@ class DialogueGeneration(QDialog):
                                        "Il sera fermé sans enregistrement à la fin du traitement. Continuer ?")
             if rep != QMessageBox.Yes:
                 return False
+        if vue:     # 0.6.13 : rectangle de la vue gardé dans la mission (le projet y fait référence)
+            zip_l, msg = self._enregistrer_emprise_vue(zip_l, racine)
+            if zip_l is None:
+                return self._erreur(msg)
         self.mode = "creation"
         self.contexte = {"zip_source": zip_l.source(), "zip_nom": zip_l.name(), "zip_prov": zip_l.providerType(),
                          "km": km, "racine": racine, "sortie": sortie, "composants": composants, "plan": plan,
-                         "ajout": ajout}
+                         "ajout": ajout, "vue": vue}
         self.zip_prov = zip_l.providerType()
         self.journal.clear()
+        if vue:
+            self.log(getattr(self, "msg_emprise", ""))
+            self.log(getattr(self, "msg_emprise_fichier", ""))
         selection = self._selection(racine)
         if selection:
             if not self._preparer_remplacement(racine):
@@ -1824,6 +1896,7 @@ class DialogueGeneration(QDialog):
                     m, _, cs = part.partition(":")
                     if m.strip():
                         anciennes_cartes[m.strip()] = [x.strip() for x in cs.split(",") if x.strip()]
+            mises_en_page_avant = {m.name() for m in prj.layoutManager().layouts()}
             rapports = []
             for i, pl in enumerate(plan):
                 if len(plan) > 1 or ajout:
@@ -1843,6 +1916,8 @@ class DialogueGeneration(QDialog):
                 anciens_modeles + [os.path.basename(pl["dossier"]) for pl in plan])))
             texte = "\n\n".join(("=== %s ===\n" % pl["libelle"] if len(plan) > 1 else "") + r.texte()
                                  for pl, r in rapports)
+            if c.get("vue"):
+                self._masquer_emprise_vue(prj, c["zip_source"], c["km"], mises_en_page_avant)
             if ajout:
                 prj.setDirty(True)
                 self.log("")

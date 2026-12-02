@@ -1,0 +1,14 @@
+{
+ "_lisez_moi": "Couches du modèle produites à partir d'une sortie de l'extracteur (fichier de configuration du modèle, non généré par le découpage). Le fichier dérivé n'est créé que s'il n'existe pas ; la sortie de l'extracteur n'est jamais modifiée.",
+ "derivations": [
+  {
+   "cle": "bdtopo_bati_tampon_500m",
+   "type": "tampon",
+   "distance_m": 500,
+   "nomenclature_extracteur": "bdtopo_bati",
+   "depuis": "4-DATA VECTEUR/Milieu_humain/bdtopo_bati.gpkg|layername=bdtopo_bati",
+   "vers": "4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg",
+   "note": "Tampon de 500 m autour du bâti BD TOPO, fusionné (carte 1-3-29 Bâti)"
+  }
+ ]
+}

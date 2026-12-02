@@ -1,0 +1,4 @@
+{
+ "_lisez_moi": "Configuration de téléchargement du modèle EIE – état initial. tampon_max_km : les données utilisées uniquement par des modèles EIE sont téléchargées sur ZIP + 1 km au plus (cartes à 500 m + marge), quel que soit le périmètre saisi ; une donnée aussi utilisée par un autre modèle (Paysage…) suit le périmètre saisi.",
+ "tampon_max_km": 1
+}

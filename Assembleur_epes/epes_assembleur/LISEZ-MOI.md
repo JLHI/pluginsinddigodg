@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.12)
+# EPES – Création de projet de mission (prototype 0.6.13)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,23 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.13 – Ergonomie « À la carte », « À la donnée », onglet Données (02/12/2026)
+
+- **À la carte** : « Ajouter au projet en cours » fonctionne avec le fichier ZIP **ou la vue de la carte QGIS**.
+  « Télécharger seulement » est grisé (sans objet pour des cartes).
+  Avec la vue : le rectangle (vue + marge) est enregistré dans la mission
+  (`4-DATA VECTEUR/Projet/emprise_carte_qgis_<date>.gpkg`) et tient lieu de ZIP : couche « Emprise de la carte QGIS »
+  sans symbole ni étiquette, retirée des légendes ; les mises en page ajoutées sont cadrées dessus (variables de mise
+  en page `@lyr_zip`, `@epes_tampon_km`), sauf si une AEPE est dessinée (prioritaire, comme d'habitude).
+- **À la donnée** : deux boutons. « Ajouter au projet en cours » télécharge les données cochées absentes puis les
+  affiche dans le groupe « Données téléchargées (EPES) » **avec le style du modèle** qui les utilise (couche nommée
+  comme la donnée en priorité, puis ordre EIE éolien, EIE PV, Paysage éolien, Paysage PV ; donnée absente des modèles :
+  style QGIS par défaut). « Télécharger seulement » range les données dans la mission sans les afficher.
+- **Onglet Données** : chaque donnée est présentée « Source – Nom de la donnée » (ex. « IGN – Routes »), sans le thème.
+  Source = nouvelle colonne « Source » du Listing données (onglet Plugin transcription), à défaut déduite de la
+  nomenclature ou du serveur.
+- Création d'un projet de modèle : la ZIP reste obligatoire.
 
 ## 0.6.12 – Téléchargements WFS plus rapides et tracés (02/12/2026)
 

@@ -3,14 +3,15 @@ name=EPES – Création de projet de mission
 qgisMinimumVersion=3.28
 description=Génère le projet QGIS d'une mission EPES (groupes, couches, styles, thèmes, mises en page, variables) à partir des composants d'un modèle, avec la ZIP et un périmètre en entrée.
 about=Prototype Inddigo. Entrée : le fichier de la ZIP et un périmètre (km, saisie libre). Les données absentes sont signalées dans un rapport, jamais inventées. Le projet généré n'écrase jamais un projet existant.
-version=0.6.12
+version=0.6.13
 author=Inddigo – Géomatique
 email=
 category=Plugins
 tags=epes,paysage,eolien,modele,mise en page
 experimental=True
 deprecated=False
-changelog=0.6.12 (02/12/2026) : téléchargements WFS plus rapides — seuls les champs gardés (Listing › champs) sont demandés au serveur, plusieurs sources en même temps (8 requêtes au plus), délai d'une requête sans réponse ramené de 180 à 45 s (première page et urbanisme : 120 s) puis nouvel essai ; durée par source dans le journal, détail par requête dans 4-DATA VECTEUR/EpesTelechargementsDetail.log.
+changelog=0.6.13 (02/12/2026) : « À la carte » : ajout au projet en cours sur la ZIP ou sur la vue de la carte QGIS (emprise enregistrée dans la mission, invisible, cartes cadrées dessus sauf AEPE), « Télécharger seulement » grisé ; « À la donnée » : « Ajouter au projet en cours » (données affichées avec le style du modèle) ou « Télécharger seulement » (sans affichage) ; onglet Données : « Source – Nom » (colonne Source du Listing) au lieu du thème.
+  0.6.12 (02/12/2026) : téléchargements WFS plus rapides — seuls les champs gardés (Listing › champs) sont demandés au serveur, plusieurs sources en même temps (8 requêtes au plus), délai d'une requête sans réponse ramené de 180 à 45 s (première page et urbanisme : 120 s) puis nouvel essai ; durée par source dans le journal, détail par requête dans 4-DATA VECTEUR/EpesTelechargementsDetail.log.
   0.6.11 (01/12/2026) : entrée au choix « Fichier ZIP » ou « Vue de la carte QGIS » : téléchargement sur le rectangle affiché dans la carte (lu au lancement) + une marge (0,5 km minimum), pour « À la donnée » et « Télécharger seulement » ; la création de projet et l'ajout de cartes demandent toujours la ZIP.
   0.6.10 (01/12/2026) : « À la carte » ajoute les cartes cochées au projet en cours (groupe du modèle, rien n'est retiré ni enregistré) au lieu de créer un nouveau projet ; « À la donnée » affiche les données cochées dans le projet en cours (groupe « Données téléchargées (EPES) », sans style), y compris celles déjà présentes dans la mission.
   0.6.9 (01/12/2026) : choix « À la donnée (choisir les données) » dans la liste des modèles — téléchargement des seules données cochées dans la mission, sans projet, carte ni style ; périmètre saisi appliqué à toutes les données (pas de plafond EIE).

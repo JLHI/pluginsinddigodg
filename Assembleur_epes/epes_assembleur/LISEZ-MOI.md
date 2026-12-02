@@ -1,4 +1,4 @@
-# EPES – Création de projet de mission (prototype 0.6.13)
+# EPES – Création de projet de mission (prototype 0.6.14)
 
 Génère le projet QGIS d'une mission à partir des **composants** d'un modèle
 (styles `.qml`, mises en page `.qpt`, composition des cartes). Modèle fourni :
@@ -23,6 +23,12 @@ téléchargements partent par lots d'un même périmètre. Paysage PV : même fo
 est calculé à la création à partir de `bdtopo_bati` (dérivation « tampon », fichier
 `4-DATA VECTEUR/Milieu_humain/bdtopo_bati_tampon_500m.gpkg`, créé seulement s'il n'existe pas).
 
+
+## 0.6.14 – Source non répétée dans l'onglet Données (02/12/2026)
+
+- « Source – Nom » : quand le nom de la donnée commence par la source (« RTE - Lignes aériennes », « INPN - ZNIEFF de
+  type 1 », « ONF - Forêts Publiques ») ou se termine par elle entre parenthèses (« Éolien - Mâts (Géorisques) »,
+  « … (Atlasanté) », « … (INSEE) »), elle n'est affichée qu'une fois. Affichage seulement : noms du Listing inchangés.
 
 ## 0.6.13 – Ergonomie « À la carte », « À la donnée », onglet Données (02/12/2026)
 

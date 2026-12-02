@@ -25,6 +25,8 @@ from .formulaire_odk.formulaire_odk import OdkFormToQgis
 # NB : les géotraitements LiDAR ont été extraits dans le plugin distinct « LidarDG ».
 from .Epes_Data_Extractor.epes_data_extractor import AutoDataPrepAlgorithm
 from .compression_images.compression_images import CompressionImagesAlgorithm
+# Outils : entrées qui ouvrent une interface complète (Assembleur EPES)
+from .lanceurs.assembleur_epes import AssembleurEpesAlgorithm
 class PluginsInddigoDGProvider(QgsProcessingProvider):
 
     # --------------------------
@@ -57,6 +59,8 @@ class PluginsInddigoDGProvider(QgsProcessingProvider):
         # Les géotraitements LiDAR ont été déplacés dans le plugin distinct « LidarDG ».
         self.addAlgorithm(AutoDataPrepAlgorithm())
         self.addAlgorithm(CompressionImagesAlgorithm())
+        # Groupe « Outils » : ouvre la fenêtre de l'Assembleur EPES (aucun calcul dans la boîte à outils)
+        self.addAlgorithm(AssembleurEpesAlgorithm())
         self._check_epes_credentials()
 
     def _check_epes_credentials(self):

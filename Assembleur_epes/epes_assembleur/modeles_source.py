@@ -108,7 +108,8 @@ def definir_forcer_interne(on):
 
 def version_plugin():
     try:
-        with open(os.path.join(ICI, "metadata.txt"), encoding="utf-8") as f:
+        # version.txt et non metadata.txt : un second metadata.txt casse l'installation de PluginsInddigoDG
+        with open(os.path.join(ICI, "version.txt"), encoding="utf-8") as f:
             return next((l.split("=", 1)[1].strip() for l in f if l.startswith("version=")), "0")
     except OSError:
         return "0"

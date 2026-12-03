@@ -1,6 +1,6 @@
 # Assembleur EPES – historique des versions
 
-Repris du champ changelog de `epes_assembleur/metadata.txt` (du plus récent au plus ancien). Le détail de chaque
+Repris de l'ancien champ changelog de `epes_assembleur/metadata.txt`, supprimé depuis (version désormais dans `epes_assembleur/version.txt`) (du plus récent au plus ancien). Le détail de chaque
 version est dans `epes_assembleur/LISEZ-MOI.md` ; les modèles de conception et les publications (données,
 sur GEORAMA) ne sont pas versionnés ici.
 

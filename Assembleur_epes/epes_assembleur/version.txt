@@ -1,0 +1,3 @@
+# Version de l'Assembleur EPES (lue par modeles_source.version_plugin et outils/chaine.py).
+# Ne pas nommer ce fichier metadata.txt : QGIS le prendrait pour la racine du plugin a l'installation depuis un ZIP.
+version=0.6.18

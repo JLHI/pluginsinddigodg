@@ -270,9 +270,9 @@ def signature(dossier):
 
 
 def version_plugin_source():
-    """Version du plugin de 6-CODE (metadata.txt) : version minimale pour lire cette publication."""
+    """Version du plugin de 6-CODE (epes_assembleur/version.txt) : version minimale pour lire cette publication."""
     try:
-        with open(os.path.join(CODE, "epes_assembleur", "metadata.txt"), encoding="utf-8") as f:
+        with open(os.path.join(CODE, "epes_assembleur", "version.txt"), encoding="utf-8") as f:
             return next((l.split("=", 1)[1].strip() for l in f if l.startswith("version=")), None)
     except OSError:
         return None
